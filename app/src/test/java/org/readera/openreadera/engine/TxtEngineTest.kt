@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = android.app.Application::class)
+@Config(application = android.app.Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TxtEngineTest {
     @get:Rule val folder = TemporaryFolder()
