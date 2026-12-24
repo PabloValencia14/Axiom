@@ -355,7 +355,7 @@ fun ReaderScreen(
         panOffset = Offset.Zero
         pageDragOffset = 0f
     }
-    LaunchedEffect(zoomScale, panOffset, viewportSize, state.currentPage) {
+    LaunchedEffect(zoomScale, panOffset, viewportSize, state.currentPage, state.settings.theme, state.currentPageBitmap) {
         viewModel.updateZoomViewport(
             scale = zoomScale,
             panOffsetX = panOffset.x,
