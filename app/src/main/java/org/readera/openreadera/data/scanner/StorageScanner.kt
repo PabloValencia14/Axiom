@@ -155,10 +155,15 @@ class StorageScanner(
                 }
             }
 
-            val knownFiles = booksByPath.values.mapTo(HashSet()) { File(it.filePath).name to it.fileSize }
-            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { file ->
-                val book = indexedBook(file)
-                booksByPath[book.filePath] = book.copy(id = repository.insertBook(book))
+            val knownFiles = booksByPath.values.filter { it.isTrash || File(it.filePath).exists() }
+                .mapTo(HashSet()) { File(it.filePath).name to it.fileSize }
+            val missingBooks = booksByPath.values.filter { !it.isTrash && !File(it.filePath).exists() }
+                .associateBy { File(it.filePath).name to it.fileSize }.toMutableMap()
+            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { name, file ->
+                val missing = missingBooks.remove(name to file.length())
+                if (missing != null) booksByPath.remove(missing.filePath)
+                val book = indexImportedFile(file, missing)
+                booksByPath[book.filePath] = book
             }
 
             // One pass also repairs covers of books outside the traversed roots.
@@ -436,6 +441,13 @@ class StorageScanner(
         }
         val savedBook = repository.getBookByIdSync(bookId) ?: book.copy(id = bookId)
         classifyBook(savedBook)
+    }
+
+    /** Relinks [missing], a library entry whose file is gone, so its progress and notes are kept. */
+    internal suspend fun indexImportedFile(file: File, missing: Book?): Book {
+        if (missing == null) return indexedBook(file).let { it.copy(id = repository.insertBook(it)) }
+        repository.updateFilePath(missing.id, file.absolutePath)
+        return missing.copy(filePath = file.absolutePath)
     }
 
     private fun indexedBook(file: File) = Book(

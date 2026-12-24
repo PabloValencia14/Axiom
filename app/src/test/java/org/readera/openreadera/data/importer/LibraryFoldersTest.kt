@@ -26,7 +26,7 @@ class LibraryFoldersTest {
         val imported = mutableListOf<String>()
         suspend fun run() = folders.importFrom(
             DocumentFile.fromFile(root), setOf("txt", "epub"), { name, _ -> name == "conocido.txt" }
-        ) { imported += it.name }
+        ) { _, file -> imported += file.name }
 
         try {
             run()

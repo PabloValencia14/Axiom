@@ -59,6 +59,9 @@ interface BookDao {
     @Update
     suspend fun update(book: Book)
 
+    @Query("UPDATE books SET filePath = :path WHERE id = :id")
+    suspend fun updateFilePath(id: Long, path: String)
+
     @Query("""
         UPDATE books SET
         title = CASE WHEN title = '' OR title = 'Desconocido' OR title = :fileTitle THEN :title ELSE title END,
