@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.readera.openreadera.data.importer.LibraryFolders
 import org.readera.openreadera.data.model.Book
 import org.readera.openreadera.data.model.BookCollectionCrossRef
 import org.readera.openreadera.data.model.BookStatus
@@ -51,6 +52,7 @@ class StorageScanner(
         }
     }
 
+    val libraryFolders = LibraryFolders(context)
     private val coverExtractor = CoverExtractor(context, repository)
     private val categoryClassifier = DocumentCategoryClassifier(context)
     private val scanPrefs = context.getSharedPreferences("storage_scanner_prefs", Context.MODE_PRIVATE)
@@ -151,6 +153,12 @@ class StorageScanner(
                     val bookId = repository.insertBook(book)
                     booksByPath[book.filePath] = book.copy(id = bookId)
                 }
+            }
+
+            val knownFiles = booksByPath.values.mapTo(HashSet()) { File(it.filePath).name to it.fileSize }
+            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { file ->
+                val book = indexedBook(file)
+                booksByPath[book.filePath] = book.copy(id = repository.insertBook(book))
             }
 
             // One pass also repairs covers of books outside the traversed roots.

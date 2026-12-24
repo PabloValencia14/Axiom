@@ -5,6 +5,7 @@
         <include domain="sharedpref" path="."/>
         <exclude domain="sharedpref" path="google_sync_prefs.xml"/>
         <exclude domain="sharedpref" path="zlibrary_prefs.xml"/>
+        <exclude domain="sharedpref" path="library_folders.xml"/>
         <exclude domain="sharedpref" path="opds_catalog_prefs.xml"/>
         <exclude domain="sharedpref" path="openreadera_openrouter_secrets.xml"/>
     </cloud-backup>
@@ -14,6 +15,7 @@
         <include domain="sharedpref" path="."/>
         <exclude domain="sharedpref" path="google_sync_prefs.xml"/>
         <exclude domain="sharedpref" path="zlibrary_prefs.xml"/>
+        <exclude domain="sharedpref" path="library_folders.xml"/>
         <exclude domain="sharedpref" path="opds_catalog_prefs.xml"/>
         <exclude domain="sharedpref" path="openreadera_openrouter_secrets.xml"/>
     </device-transfer>
