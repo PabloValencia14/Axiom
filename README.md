@@ -105,7 +105,14 @@ El código JNI/C++ y la conversión MOBI se compilan desde `app/src/main/cpp`; t
 
 La fuente de versión Android es `versionName`/`versionCode` en `app/build.gradle.kts`. GitHub Actions compila y ejecuta pruebas unitarias en push a `main` y pull requests hacia `main`; también compila el APK debug y el paquete AndroidTest. Una etiqueta `v*` activa la publicación si coincide exactamente con `versionName`.
 
-La compilación release actual se firma con la clave debug de Android porque no hay clave de producción configurada. El flujo crea un borrador con un `Axiom-vX.Y.Z-ABI-debug-signed.apk` por arquitectura (`arm64-v8a`, `armeabi-v7a` y `x86_64`), `SHA256SUMS.txt` y `SIGNING.txt`. Antes de publicarlo hay que probar el APK y comprobar la continuidad de firma: la clave debug efímera del ejecutor de CI no coincide necesariamente con las instalaciones existentes. Si se sustituye por el APK probado y firmado localmente, deben actualizarse también sus sumas y aviso de firma. Es una firma de desarrollo y solo permite actualizar instalaciones con la misma clave. No se incluyen claves en el repositorio. Las etiquetas publicadas deben ser inmutables.
+El flujo de publicación firma con la clave guardada en estos secretos de GitHub Actions y se detiene si falta:
+
+- `AXIOM_KEYSTORE_BASE64`: el keystore en base64 (`base64 -w0 debug.keystore` en Linux, `base64 -i debug.keystore` en macOS).
+- `AXIOM_KEYSTORE_PASSWORD`, `AXIOM_KEY_ALIAS` y `AXIOM_KEY_PASSWORD`. En un `debug.keystore` estándar son `android`, `androiddebugkey` y `android`.
+
+También se detiene si el certificado no es el de v1.3.0 y v1.3.1, porque Android no permitiría actualizar esas instalaciones. Para cambiar de clave hay que modificar `EXPECTED_CERT` en `.github/workflows/release.yml`; los usuarios tendrán que reinstalar la app.
+
+El resultado es un borrador con un `Axiom-vX.Y.Z-ABI.apk` por arquitectura (`arm64-v8a`, `armeabi-v7a` y `x86_64`) y `SHA256SUMS.txt`. Prueba el APK antes de publicarlo. En local, `assembleRelease` usa la clave debug de Android si no se define `AXIOM_KEYSTORE_FILE`. No se incluyen claves en el repositorio. Las etiquetas publicadas deben ser inmutables.
 
 ## Licencias
 
