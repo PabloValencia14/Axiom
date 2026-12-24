@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.navigation
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +41,7 @@ fun AppNavHost(
     windowedMode: StateFlow<Boolean> = MutableStateFlow(false),
     resumeLastBook: Boolean = false
 ) {
-    val isWindowed by windowedMode.collectAsState()
+    val isWindowed by windowedMode.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val context = LocalContext.current
     val app = context.applicationContext as OpenReadEraApplication

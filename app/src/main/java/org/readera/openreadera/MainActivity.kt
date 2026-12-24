@@ -1,5 +1,6 @@
 package org.readera.openreadera
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -64,8 +65,8 @@ class MainActivity : ComponentActivity() {
         val initialUri = getIncomingUri(intent)
         val app = applicationContext as OpenReadEraApplication
         setContent {
-            val appThemeMode by app.preferences.appThemeMode.collectAsState()
-            val dynamicColor by app.preferences.dynamicColor.collectAsState()
+            val appThemeMode by app.preferences.appThemeMode.collectAsStateWithLifecycle()
+            val dynamicColor by app.preferences.dynamicColor.collectAsStateWithLifecycle()
 
             OpenReadEraTheme(
                 appThemeMode = appThemeMode,
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
                         windowedMode = windowedMode,
                         resumeLastBook = intent?.action == Intent.ACTION_MAIN
                     )
-                    val askAccess by showLibraryAccess.collectAsState()
+                    val askAccess by showLibraryAccess.collectAsStateWithLifecycle()
                     if (askAccess) LibraryAccessDialog(
                         onChooseFolder = { showLibraryAccess.value = false; folderPicker.launch(null) },
                         onAllFiles = { showLibraryAccess.value = false; requestAllFilesAccess() },
@@ -187,23 +188,49 @@ class MainActivity : ComponentActivity() {
                     Log.e(TAG, "Cannot import document (${uri.scheme})")
                     return@launch
                 }
+                val sha1 = computeSha1(file)
+                val existingByPath = app.repository.getBookByPath(file.absolutePath)
+                val existingByContent = if (existingByPath == null) {
+                    app.repository.getAllBooksList().firstOrNull { existing ->
+                        existing.sha1.equals(sha1, ignoreCase = true) && java.io.File(existing.filePath).exists()
+                    }
+                } else {
+                    null
+                }
+                val existing = existingByPath ?: existingByContent
+                if (existingByContent != null && file.absolutePath != existingByContent.filePath) {
+                    file.delete()
+                }
                 val book = Book(
                     title = file.nameWithoutExtension.replace('_', ' '),
-                    filePath = file.absolutePath,
+                    filePath = existing?.filePath ?: file.absolutePath,
                     format = DocumentFormat.fromPath(file.absolutePath).displayName,
                     fileSize = file.length(),
+                    sha1 = sha1,
                     status = BookStatus.READING,
                     lastOpened = System.currentTimeMillis()
                 )
-                val existing = app.repository.getBookByPath(book.filePath)
                 val bookId = existing?.id ?: app.repository.insertBook(book)
                 val storedBook = app.repository.getBookByIdSync(bookId) ?: book.copy(id = bookId)
-                app.storageScanner.classifyBook(storedBook)
+                if (existing == null) app.storageScanner.classifyBook(storedBook)
                 Log.i(TAG, "Opened document $bookId")
                 openBookEvents.send(bookId)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to open document: ${e.javaClass.simpleName}")
             }
         }
+    }
+
+    private fun computeSha1(file: java.io.File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(16384)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

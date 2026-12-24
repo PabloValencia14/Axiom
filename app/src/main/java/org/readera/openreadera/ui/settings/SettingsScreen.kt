@@ -1,4 +1,5 @@
 package org.readera.openreadera.ui.settings
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readera.openreadera.OpenReadEraApplication
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,15 +74,15 @@ fun SettingsScreen(
     var showReaderThemeDialog by remember { mutableStateOf(false) }
 
     // Preferences states
-    val appThemeMode by preferences?.appThemeMode?.collectAsState() ?: remember { mutableStateOf(AppThemeMode.SYSTEM) }
-    val dynamicColor by preferences?.dynamicColor?.collectAsState() ?: remember { mutableStateOf(false) }
-    val libraryCompactMode by preferences?.libraryCompactMode?.collectAsState() ?: remember { mutableStateOf(false) }
-    val readerSettings by preferences?.settings?.collectAsState() ?: remember { mutableStateOf(ReaderSettings()) }
-    val ttsSpeechRate by preferences?.ttsSpeechRate?.collectAsState() ?: remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
-    val useNeuralTtsOnline by preferences?.useNeuralTtsOnline?.collectAsState() ?: remember { mutableStateOf(false) }
+    val appThemeMode by preferences?.appThemeMode?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(AppThemeMode.SYSTEM) }
+    val dynamicColor by preferences?.dynamicColor?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+    val libraryCompactMode by preferences?.libraryCompactMode?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+    val readerSettings by preferences?.settings?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(ReaderSettings()) }
+    val ttsSpeechRate by preferences?.ttsSpeechRate?.collectAsStateWithLifecycle() ?: remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
+    val useNeuralTtsOnline by preferences?.useNeuralTtsOnline?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
 
     // Toggle states
-    val resumeBookOnStart by (preferences?.resumeLastBook ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+    val resumeBookOnStart by (preferences?.resumeLastBook ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {

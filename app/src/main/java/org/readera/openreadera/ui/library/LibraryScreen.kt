@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.library
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -91,7 +92,7 @@ fun LibraryScreen(
     onOpenFile: (Uri) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -106,7 +107,7 @@ fun LibraryScreen(
     val preferences = remember(context) {
         (context.applicationContext as? OpenReadEraApplication)?.preferences ?: ReaderPreferences(context)
     }
-    val isCompactMode by preferences.libraryCompactMode.collectAsState()
+    val isCompactMode by preferences.libraryCompactMode.collectAsStateWithLifecycle()
     // Dialog states
     var showSortDialog by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
@@ -1231,7 +1232,7 @@ fun LibraryScreen(
                     }
                     // Quotes & Notes Section: All annotations across the library
                     state.currentSection == LibrarySection.QUOTES -> {
-                        val allQuotesList by viewModel.allQuotes.collectAsState(initial = emptyList())
+                        val allQuotesList by viewModel.allQuotes.collectAsStateWithLifecycle(initialValue = emptyList())
                         QuotesLibraryView(
                             quotes = allQuotesList,
                             books = state.allActiveBooks.ifEmpty { state.books },

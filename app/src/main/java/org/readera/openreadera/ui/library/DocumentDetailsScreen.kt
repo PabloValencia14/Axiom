@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.library
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,11 +59,11 @@ fun DocumentDetailsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bookState by repository.getBookById(bookId).collectAsState(initial = null)
-    val bookmarksState by repository.getBookmarksForBook(bookId).collectAsState(initial = emptyList<Bookmark>())
-    val quotesState by repository.getQuotesForBook(bookId).collectAsState(initial = emptyList<Quote>())
-    val allCollectionsWithCount by repository.getCollectionsWithCount().collectAsState(initial = emptyList<CollectionWithCount>())
-    val bookCollections: List<BookCollection> by repository.getCollectionsForBook(bookId).collectAsState(initial = emptyList<BookCollection>())
+    val bookState by repository.getBookById(bookId).collectAsStateWithLifecycle(initialValue = null)
+    val bookmarksState by repository.getBookmarksForBook(bookId).collectAsStateWithLifecycle(initialValue = emptyList<Bookmark>())
+    val quotesState by repository.getQuotesForBook(bookId).collectAsStateWithLifecycle(initialValue = emptyList<Quote>())
+    val allCollectionsWithCount by repository.getCollectionsWithCount().collectAsStateWithLifecycle(initialValue = emptyList<CollectionWithCount>())
+    val bookCollections: List<BookCollection> by repository.getCollectionsForBook(bookId).collectAsStateWithLifecycle(initialValue = emptyList<BookCollection>())
 
     var showMetadataEditor by remember { mutableStateOf(false) }
     var showReviewDialog by remember { mutableStateOf(false) }

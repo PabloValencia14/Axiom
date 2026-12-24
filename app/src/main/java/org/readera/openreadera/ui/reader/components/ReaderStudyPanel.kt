@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.reader.components
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
@@ -171,7 +172,7 @@ fun ReaderStudyPanel(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     bitmap?.let { image -> selected?.let { book ->
                         key(book.id, page) {
-                            val strokes by remember { application.repository.getStrokesForPage(book.id, page) }.collectAsState(emptyList())
+                            val strokes by remember { application.repository.getStrokesForPage(book.id, page) }.collectAsStateWithLifecycle(emptyList())
                             var zoom by remember { mutableFloatStateOf(1f) }
                             var pan by remember { mutableStateOf(Offset.Zero) }
                             var size by remember { mutableStateOf(IntSize.Zero) }

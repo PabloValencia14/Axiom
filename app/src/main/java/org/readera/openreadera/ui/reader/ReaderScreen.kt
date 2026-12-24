@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.reader
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -155,9 +156,9 @@ fun ReaderScreen(
     onOpenAppSettings: () -> Unit = {},
     isWindowed: Boolean = false
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val allCollections by viewModel.allCollectionsWithCount.collectAsState(initial = emptyList())
-    val currentCollections by viewModel.currentBookCollections.collectAsState(initial = emptyList())
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val allCollections by viewModel.allCollectionsWithCount.collectAsStateWithLifecycle(initialValue = emptyList())
+    val currentCollections by viewModel.currentBookCollections.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
     var studyOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val studyWide = LocalConfiguration.current.screenWidthDp >= 840
@@ -497,7 +498,7 @@ fun ReaderScreen(
         viewModel.setWindowedMode(isWindowed)
     }
 
-    val appThemeMode by viewModel.appThemeMode.collectAsState()
+    val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
 
     val effectiveTheme = when (state.settings.theme) {
         ReaderColorTheme.SYSTEM -> {
