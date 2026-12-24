@@ -277,6 +277,7 @@ class ReaderViewModel(
     }
     private val statsManager by lazy { ReadingStatsManager(context) }
     private val countedPagesThisSession = mutableSetOf<Int>()
+    private var lastPageEnteredAtMs: Long = android.os.SystemClock.elapsedRealtime()
     private val readingSession = org.readera.openreadera.data.stats.ReadingSession(
         android.os.SystemClock::elapsedRealtime,
         { elapsed, pages -> statsManager.recordReadingTime(elapsed, pages) }
@@ -830,8 +831,16 @@ class ReaderViewModel(
             navigationDirection = if (validPage > currentState.currentPage) 1 else -1
         }
 
-        val isSequentialAdvance = validPage in (currentState.currentPage + 1)..(currentState.currentPage + 2)
-        val pagesReadIncrement = if (isSequentialAdvance && countedPagesThisSession.add(validPage)) 1 else 0
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val dwellMs = nowMs - lastPageEnteredAtMs
+        lastPageEnteredAtMs = nowMs
+        val maxStep = if (isDoublePageMode(currentState.settings)) 2 else 1
+        val delta = validPage - currentState.currentPage
+        val pagesReadIncrement = if (dwellMs >= 2_000L && delta in 1..maxStep) {
+            ((currentState.currentPage + 1)..validPage).count { countedPagesThisSession.add(it) }
+        } else {
+            0
+        }
         readingSession.flush(pages = pagesReadIncrement)
         val remainingMin = calculateEstimatedTimeRemaining(validPage, total)
 
