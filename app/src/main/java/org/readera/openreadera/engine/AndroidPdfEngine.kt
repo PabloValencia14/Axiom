@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
@@ -98,16 +99,8 @@ class AndroidPdfEngine(context: Context) : DocumentEngine {
         return try {
             val page = obtainPage(pageIndex)
 
-            val renderMode = if (options.zoom > 1.25f) {
-                PdfRenderer.Page.RENDER_MODE_FOR_PRINT
-            } else {
-                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-            }
-            val fallbackMode = if (renderMode == PdfRenderer.Page.RENDER_MODE_FOR_PRINT) {
-                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-            } else {
-                PdfRenderer.Page.RENDER_MODE_FOR_PRINT
-            }
+            val renderMode = PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+            val fallbackMode = PdfRenderer.Page.RENDER_MODE_FOR_PRINT
 
             if (!needsFilter) {
                 val canvas = Canvas(targetBitmap)
@@ -180,6 +173,46 @@ class AndroidPdfEngine(context: Context) : DocumentEngine {
             Log.e(TAG, "Error rendering PDF page $pageIndex", e)
             false
         }
+        }
+    }
+
+    override fun renderPageRegion(
+        pageIndex: Int,
+        region: RectF,
+        targetBitmap: Bitmap,
+        options: RenderOptions
+    ): Boolean = synchronized(rendererLock) {
+        val renderer = pdfRenderer ?: return@synchronized false
+        if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@synchronized false
+        val left = region.left.coerceIn(0f, 1f)
+        val top = region.top.coerceIn(0f, 1f)
+        val right = region.right.coerceIn(left, 1f)
+        val bottom = region.bottom.coerceIn(top, 1f)
+        val regionW = right - left
+        val regionH = bottom - top
+        if (regionW <= 0.001f || regionH <= 0.001f) return@synchronized false
+
+        try {
+            val page = obtainPage(pageIndex)
+            val pageW = page.width.toFloat().coerceAtLeast(1f)
+            val pageH = page.height.toFloat().coerceAtLeast(1f)
+            val matrix = Matrix().apply {
+                setTranslate(-left * pageW, -top * pageH)
+                postScale(
+                    targetBitmap.width.toFloat() / (regionW * pageW),
+                    targetBitmap.height.toFloat() / (regionH * pageH)
+                )
+            }
+            Canvas(targetBitmap).drawColor(Color.WHITE)
+            try {
+                page.render(targetBitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            } catch (_: Exception) {
+                page.render(targetBitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error rendering PDF region on page $pageIndex", e)
+            false
         }
     }
 
