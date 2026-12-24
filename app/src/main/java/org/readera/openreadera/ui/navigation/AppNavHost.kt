@@ -66,6 +66,7 @@ fun AppNavHost(
                 onOpenReader = { bookId ->
                     navController.navigate(Screen.Reader.createRoute(bookId))
                 },
+                onOpenMatch = { id, page -> navController.navigate(Screen.Reader.createRoute(id) + "?page=$page") },
                 onOpenFile = onOpenFile,
                 onOpenSettings = {
                     navController.navigate(Screen.Settings.route)
@@ -90,7 +91,8 @@ fun AppNavHost(
 
         composable(
             route = Screen.Reader.route,
-            arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+            arguments = listOf(navArgument("bookId") { type = NavType.LongType },
+                navArgument("page") { type = NavType.IntType; defaultValue = -1 })
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getLong("bookId") ?: 0L
             val readerViewModel = viewModel<ReaderViewModel>(
@@ -103,7 +105,8 @@ fun AppNavHost(
                             repository = app.repository,
                             preferences = app.preferences,
                             engineManager = app.engineManager,
-                            context = context
+                            context = app,
+                            requestedPage = backStackEntry.arguments?.getInt("page", -1) ?: -1
                         ) as T
                     }
                 }

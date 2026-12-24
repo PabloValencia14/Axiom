@@ -3,7 +3,7 @@ package org.readera.openreadera.ui.zlib
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +17,7 @@ import java.io.File
 
 data class ZLibUiState(
     val searchQuery: String = "",
+    val searchMessage: String? = null,
     val selectedSource: CatalogSource = CatalogSource.ALL,
     val selectedExtension: String = "Todos",
     val selectedLanguage: String = "Todos",
@@ -24,6 +25,8 @@ data class ZLibUiState(
     val books: List<ZLibBook> = emptyList(),
     val downloadStates: Map<String, ZLibDownloadState> = emptyMap(),
     val showAccountDialog: Boolean = false,
+    val authenticating: Boolean = false,
+    val accountMessage: String? = null,
     val isUserLoggedIn: Boolean = false,
     val userEmail: String? = null,
     val userName: String? = null,
@@ -59,16 +62,11 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
     )
     val uiState: StateFlow<ZLibUiState> = _uiState.asStateFlow()
 
-    init {
-        // Initial popular search across all unified engines
-        search()
-    }
+    private var searchJob: kotlinx.coroutines.Job? = null
 
     fun updateQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-        if (query.isBlank()) {
-            search()
-        }
+        searchJob?.cancel()
+        _uiState.update { it.copy(searchQuery = query, books = emptyList(), isLoading = false, searchMessage = null) }
     }
 
     fun setSource(source: CatalogSource) {
@@ -87,148 +85,57 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun search() {
-        val q = _uiState.value.searchQuery.trim()
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, statusMessage = null) }
-
-            val combined = mutableListOf<ZLibBook>()
-
-            try {
-                // Curated books matching user's library and special queries
-                val curatedResults = CuratedCatalog.searchCurated(q)
-
-                // Concurrent multi-engine queries across ALL providers simultaneously
-                val libgenDeferred = async {
-                    libgenClient.search(
-                        query = q,
-                        extension = _uiState.value.selectedExtension,
-                        language = _uiState.value.selectedLanguage
-                    )
+        searchJob?.cancel()
+        val state = _uiState.value
+        val q = state.searchQuery.trim()
+        if (q.isEmpty()) return
+        searchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, books = emptyList(), searchMessage = null) }
+            val sources = catalogSourcesFor(state.selectedSource)
+            val results = linkedMapOf<CatalogSource, Result<List<ZLibBook>>>()
+            sources.forEach { source ->
+                launch {
+                    val result = try {
+                        val books = when (source) {
+                            CatalogSource.LIBGEN -> libgenClient.search(q, state.selectedExtension, state.selectedLanguage)
+                            CatalogSource.EBOOKELO -> ebookeloClient.search(q)
+                            CatalogSource.GOOGLE_BOOKS -> googleBooksClient.search(q)
+                            CatalogSource.STANDARD_EBOOKS -> standardEbooksClient.search(q)
+                            CatalogSource.GUTENBERG -> gutenbergClient.search(q, state.selectedLanguage)
+                            CatalogSource.OPEN_LIBRARY -> openLibraryClient.search(q)
+                            CatalogSource.ANNAS_ARCHIVE -> annasArchiveClient.search(q, state.selectedExtension, state.selectedLanguage)
+                            CatalogSource.Z_LIBRARY -> zlibClient.searchBooks(q, state.selectedExtension, state.selectedLanguage)
+                            CatalogSource.ALL -> error("Se esperaba un catálogo concreto")
+                        }
+                        Result.success(books.map { it.copy(source = source) })
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) { Result.failure(error) }
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    results[source] = result
+                    val done = results.size == sources.size
+                    val books = results.values.flatMap { it.getOrNull().orEmpty() }.asSequence()
+                        .filter { state.selectedExtension == "Todos" || it.extension.equals(state.selectedExtension, true) }
+                        .filter { catalogLanguageMatches(it.language, state.selectedLanguage) }
+                        .distinctBy { it.source to it.id }
+                        .map { it to calculateRelevanceScore(it, q) }
+                        .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }.toList()
+                    val issue = if (done) results.mapNotNull { (engine, response) ->
+                        response.exceptionOrNull()?.let { catalogFailureMessage(engine, it) }
+                    }.joinToString("\n").ifBlank { null } else null
+                    _uiState.update { it.copy(isLoading = !done, books = books,
+                        searchMessage = if (done && books.isEmpty()) issue ?: "No hay coincidencias con estos filtros" else null,
+                        statusMessage = if (books.isNotEmpty() && issue != null) issue else it.statusMessage) }
                 }
-                val ebookeloDeferred = async { ebookeloClient.search(q) }
-                val gbooksDeferred = async { googleBooksClient.search(q) }
-                val standardEbooksDeferred = async { standardEbooksClient.search(q) }
-                val gutenbergDeferred = async { gutenbergClient.search(q) }
-                val openLibDeferred = async { openLibraryClient.search(q) }
-                val annasDeferred = async {
-                    annasArchiveClient.search(
-                        query = q,
-                        extension = _uiState.value.selectedExtension,
-                        language = _uiState.value.selectedLanguage
-                    )
-                }
-                val zlibDeferred = async {
-                    zlibClient.searchBooks(
-                        query = q,
-                        extension = _uiState.value.selectedExtension,
-                        language = _uiState.value.selectedLanguage
-                    )
-                }
-
-                val libgenResults = try { libgenDeferred.await() } catch (_: Exception) { emptyList() }
-                val ebookeloResults = try { ebookeloDeferred.await() } catch (_: Exception) { emptyList() }
-                val gbooksResults = try { gbooksDeferred.await() } catch (_: Exception) { emptyList() }
-                val standardEbooksResults = try { standardEbooksDeferred.await() } catch (_: Exception) { emptyList() }
-                val gutenbergResults = try { gutenbergDeferred.await() } catch (_: Exception) { emptyList() }
-                val annasResults = try { annasDeferred.await() } catch (_: Exception) { emptyList() }
-                val openLibResults = try { openLibDeferred.await() } catch (_: Exception) { emptyList() }
-                val zlibResults = try { zlibDeferred.await() } catch (_: Exception) { emptyList() }
-
-                // Merge in balanced order: Curated + LibGen + Ebookelo (Spanish) + Google Books + Standard Ebooks + Gutenberg + Anna's Archive + Z-Library + OpenLibrary
-                combined.addAll(curatedResults)
-                combined.addAll(libgenResults)
-                combined.addAll(ebookeloResults)
-                combined.addAll(gbooksResults)
-                combined.addAll(standardEbooksResults)
-                combined.addAll(gutenbergResults)
-                combined.addAll(annasResults)
-                combined.addAll(zlibResults.map { it.copy(source = CatalogSource.Z_LIBRARY) })
-                combined.addAll(openLibResults)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-            // Filter by format if selected
-            val formatFiltered = if (_uiState.value.selectedExtension == "Todos") {
-                combined
-            } else {
-                combined.filter { it.extension.equals(_uiState.value.selectedExtension, ignoreCase = true) }
-            }
-
-            // Filter by language if selected
-            val langFiltered = if (_uiState.value.selectedLanguage == "Todos" || _uiState.value.selectedLanguage == "Todos los idiomas") {
-                formatFiltered
-            } else if (_uiState.value.selectedLanguage.contains("Español", ignoreCase = true) || _uiState.value.selectedLanguage.equals("Spanish", ignoreCase = true)) {
-                formatFiltered.filter {
-                    it.language?.contains("Español", ignoreCase = true) == true ||
-                    it.language?.contains("Spanish", ignoreCase = true) == true ||
-                    it.language?.contains("ES", ignoreCase = true) == true ||
-                    it.source == CatalogSource.EBOOKELO
-                }
-            } else if (_uiState.value.selectedLanguage.contains("Inglés", ignoreCase = true) || _uiState.value.selectedLanguage.equals("English", ignoreCase = true)) {
-                formatFiltered.filter {
-                    it.language?.contains("English", ignoreCase = true) == true ||
-                    it.language?.contains("Inglés", ignoreCase = true) == true ||
-                    it.language?.contains("EN", ignoreCase = true) == true
-                }
-            } else {
-                formatFiltered
-            }
-
-            // Deduplicate by title+author (case-insensitive)
-            val distinctBooks = langFiltered.distinctBy {
-                "${it.title.lowercase().trim()}_${it.author.lowercase().trim()}"
-            }
-
-            // Filter by source if specific engine selected
-            val sourceFiltered = if (_uiState.value.selectedSource == CatalogSource.ALL) {
-                distinctBooks
-            } else {
-                distinctBooks.filter { it.source == _uiState.value.selectedSource }
-            }
-
-            // Smart Relevance Ranking & Noise Filtering
-            val finalBooks = if (q.isNotBlank()) {
-                val scored = sourceFiltered.map { book ->
-                    Pair(book, calculateRelevanceScore(book, q))
-                }
-                val relevant = scored.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
-                if (relevant.isNotEmpty()) {
-                    relevant
-                } else {
-                    sourceFiltered
-                }
-            } else {
-                sourceFiltered
-            }
-
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    books = finalBooks,
-                    statusMessage = if (finalBooks.isEmpty()) "No se encontraron libros para la búsqueda." else null
-                )
             }
         }
     }
 
     private fun calculateRelevanceScore(book: ZLibBook, query: String): Int {
         if (query.isBlank()) return 0
-        val q = query.lowercase().trim()
-        val title = book.title.lowercase().trim()
-        val author = book.author.lowercase().trim()
-        val desc = (book.description ?: "").lowercase().trim()
-
-        // 0. Curated books: highest priority boost
-        if (book.id.startsWith("curated_")) {
-            if (book.id == "curated_bucear_verano" && (q.contains("bucear") || q.contains("verano") || q.contains("dyksommar") || q.contains("stridsberg"))) {
-                return 30000
-            }
-            if (title.contains(q) || author.contains(q)) {
-                return 20000
-            }
-        }
+        val q = catalogSearchText(query)
+        val title = catalogSearchText(book.title)
+        val author = catalogSearchText(book.author)
+        val desc = catalogSearchText((book.description ?: ""))
 
         // 1. Exact match with title
         if (title == q) return 10000
@@ -299,10 +206,16 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
         executeDownload(book)
     }
 
-    fun confirmDownloadPublicFallback() {
+    fun findOtherEditions(book: ZLibBook) {
+        updateQuery(book.title)
+        _uiState.update { it.copy(selectedExtension = "Todos") }
+        setSource(CatalogSource.ALL)
+    }
+
+    fun searchAlternatives() {
         val book = _uiState.value.pendingDownloadBook ?: return
         _uiState.update { it.copy(showAuthPromptDialog = false, pendingDownloadBook = null) }
-        executeDownload(book)
+        findOtherEditions(book)
     }
 
     fun dismissAuthPrompt() {
@@ -310,10 +223,12 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun executeDownload(book: ZLibBook) {
+        val key = catalogDownloadKey(book.source, book.id)
+        if (_uiState.value.downloadStates[key]?.isDownloading == true) return
         viewModelScope.launch {
             _uiState.update { state ->
                 val downloads = state.downloadStates.toMutableMap()
-                downloads[book.id] = ZLibDownloadState(
+                downloads[key] = ZLibDownloadState(
                     bookId = book.id,
                     progress = 0.05f,
                     isDownloading = true
@@ -329,101 +244,52 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
                 CatalogSource.Z_LIBRARY -> {
                     val zlibRes = if (book.downloadUrl.isNullOrBlank() || book.downloadUrl.contains("/book/")) {
                         zlibClient.downloadBook(book) { progress ->
-                            updateDownloadProgress(book.id, progress)
+                            updateDownloadProgress(key, progress)
                         }
                     } else {
                         catalogDownloader.download(book) { progress ->
-                            updateDownloadProgress(book.id, progress)
+                            updateDownloadProgress(key, progress)
                         }
                     }
 
-                    if (zlibRes.isFailure) {
-                        val annasRes = try {
-                            _uiState.update { it.copy(statusMessage = "Buscando copia alternativa en Anna's Archive...") }
-                            val found = annasArchiveClient.search(book.title)
-                            val candidate = found.firstOrNull { 
-                                it.title.contains(book.title.take(15), ignoreCase = true) 
-                            }
-                            if (candidate != null) {
-                                _uiState.update { it.copy(statusMessage = "Descargando '${candidate.title}' vía Anna's Archive...") }
-                                annasArchiveClient.downloadBook(candidate) { progress ->
-                                    updateDownloadProgress(book.id, progress)
-                                }
-                            } else null
-                        } catch (_: Exception) { null }
-
-                        if (annasRes != null && annasRes.isSuccess) {
-                            annasRes
-                        } else {
-                            try {
-                                _uiState.update { it.copy(statusMessage = "Buscando copia en repositorio abierto...") }
-                                catalogDownloader.downloadFallbackByTitle(book) { progress ->
-                                    updateDownloadProgress(book.id, progress)
-                                }
-                            } catch (_: Exception) { zlibRes }
-                        }
-                    } else {
-                        zlibRes
-                    }
+                    zlibRes
                 }
-                CatalogSource.LIBGEN -> {
-                    val libgenRes = libgenClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
-                    }
-                    if (libgenRes.isFailure) {
-                        try {
-                            _uiState.update { it.copy(statusMessage = "Buscando copia alternativa en Anna's Archive...") }
-                            val found = annasArchiveClient.search(book.title)
-                            val candidate = found.firstOrNull { 
-                                it.title.contains(book.title.take(15), ignoreCase = true) 
-                            }
-                            if (candidate != null) {
-                                annasArchiveClient.downloadBook(candidate) { progress ->
-                                    updateDownloadProgress(book.id, progress)
-                                }
-                            } else {
-                                catalogDownloader.downloadFallbackByTitle(book) { progress ->
-                                    updateDownloadProgress(book.id, progress)
-                                }
-                            }
-                        } catch (_: Exception) { libgenRes }
-                    } else {
-                        libgenRes
-                    }
+                CatalogSource.LIBGEN -> libgenClient.downloadBook(book) { progress ->
+                    updateDownloadProgress(key, progress)
                 }
                 CatalogSource.STANDARD_EBOOKS -> {
                     standardEbooksClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 CatalogSource.EBOOKELO -> {
                     ebookeloClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 CatalogSource.GUTENBERG -> {
                     gutenbergClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 CatalogSource.OPEN_LIBRARY -> {
                     openLibraryClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 CatalogSource.GOOGLE_BOOKS -> {
                     googleBooksClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 CatalogSource.ANNAS_ARCHIVE -> {
                     annasArchiveClient.downloadBook(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
                 else -> {
                     catalogDownloader.download(book) { progress ->
-                        updateDownloadProgress(book.id, progress)
+                        updateDownloadProgress(key, progress)
                     }
                 }
             }
@@ -431,7 +297,7 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
             result.onSuccess { file ->
                 _uiState.update { state ->
                     val downloads = state.downloadStates.toMutableMap()
-                    downloads[book.id] = ZLibDownloadState(
+                    downloads[key] = ZLibDownloadState(
                         bookId = book.id,
                         progress = 1f,
                         isDownloading = false,
@@ -448,7 +314,7 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
                 val errorMsg = error.localizedMessage ?: "Error al descargar el libro"
                 _uiState.update { state ->
                     val downloads = state.downloadStates.toMutableMap()
-                    downloads[book.id] = ZLibDownloadState(
+                    downloads[key] = ZLibDownloadState(
                         bookId = book.id,
                         isDownloading = false,
                         error = errorMsg
@@ -468,71 +334,44 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
             val current = downloads[bookId] ?: ZLibDownloadState(bookId = bookId)
             downloads[bookId] = current.copy(
                 progress = progress,
-                isDownloading = progress < 1f
+                isDownloading = true
             )
             state.copy(downloadStates = downloads)
         }
     }
 
     fun openAccountDialog(open: Boolean) {
-        _uiState.update { it.copy(showAccountDialog = open) }
+        _uiState.update { it.copy(showAccountDialog = open, accountMessage = null) }
     }
 
-    fun login(email: String, pass: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, statusMessage = "Iniciando sesión en Z-Library...") }
-            val res = zlibClient.login(email, pass)
-            res.onSuccess { prof ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isUserLoggedIn = true,
-                        userEmail = prof.email,
-                        userName = prof.name,
-                        downloadsLeft = prof.downloadsLimit - prof.downloadsToday,
-                        statusMessage = "¡Sesión iniciada como ${prof.name.ifBlank { prof.email }}!",
-                        showAccountDialog = false
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        statusMessage = "Error al iniciar sesión: ${err.localizedMessage}"
-                    )
-                }
-            }
-        }
-    }
+    fun login(email: String, pass: String) = authenticate { zlibClient.login(email, pass) }
 
-    fun loginWithToken(userId: String, userKey: String) {
+    fun loginWithToken(userId: String, userKey: String) =
+        authenticate { zlibClient.loginWithToken(userId, userKey) }
+
+    private fun authenticate(request: suspend () -> Result<org.readera.openreadera.zlib.ZLibProfile>) {
+        if (_uiState.value.authenticating) return
+        _uiState.update { it.copy(authenticating = true, accountMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, statusMessage = "Validando token con Z-Library...") }
-            val res = zlibClient.loginWithToken(userId, userKey)
-            res.onSuccess { prof ->
+            request().onSuccess { profile ->
                 _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isUserLoggedIn = true,
-                        userEmail = prof.email,
-                        userName = prof.name,
-                        downloadsLeft = prof.downloadsLimit - prof.downloadsToday,
-                        statusMessage = "¡Token verificado correctamente!",
-                        showAccountDialog = false
-                    )
+                    it.copy(authenticating = false, isUserLoggedIn = true,
+                        userEmail = profile.email, userName = profile.name,
+                        downloadsLeft = profile.downloadsLimit - profile.downloadsToday,
+                        statusMessage = "Sesión iniciada", showAccountDialog = false)
                 }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        statusMessage = "Error al validar token: ${err.localizedMessage}"
-                    )
-                }
+                val current = _uiState.value
+                if (current.searchQuery.isNotBlank() && current.selectedSource in listOf(CatalogSource.ALL, CatalogSource.Z_LIBRARY)) search()
+            }.onFailure { error ->
+                val message = error.localizedMessage ?: "No se pudo verificar la cuenta."
+                _uiState.update { it.copy(authenticating = false, accountMessage = message,
+                    statusMessage = if (it.showAccountDialog) null else message) }
             }
         }
     }
 
     fun logout() {
+        if (_uiState.value.authenticating) return
         zlibClient.logout()
         _uiState.update {
             it.copy(
@@ -546,11 +385,19 @@ class ZLibraryViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateMirror(newMirror: String) {
+        if (_uiState.value.authenticating) return
+        if (!zlibClient.isValidMirror(newMirror)) {
+            _uiState.update { it.copy(accountMessage = "Introduce un servidor HTTPS válido.") }
+            return
+        }
         zlibClient.mirror = newMirror
         _uiState.update {
             it.copy(
                 customMirror = zlibClient.mirror,
-                statusMessage = "Mirror actualizado a ${zlibClient.mirror}"
+                isUserLoggedIn = zlibClient.isLoggedIn,
+                userName = zlibClient.getUserName(),
+                userEmail = zlibClient.getUserEmail(),
+                accountMessage = "Servidor guardado · ${zlibClient.mirror}"
             )
         }
     }

@@ -428,7 +428,7 @@ fun ReviewDialog(
     onSave: (rating: Float, review: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var rating by remember { mutableStateOf(if (initialRating > 0f) initialRating else 0f) }
+    var rating by remember { androidx.compose.runtime.mutableFloatStateOf(if (initialRating > 0f) initialRating else 0f) }
     var reviewText by remember { mutableStateOf(initialReview) }
 
     AlertDialog(
@@ -501,7 +501,7 @@ fun SendFeedbackDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Comentarios sobre ReadEra",
+                text = "Comentarios sobre Axiom",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -509,12 +509,12 @@ fun SendFeedbackDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "Para enviar sugerencias, reportar errores o solicitar ayuda, comuníquese con:",
+                    text = "Puedes comunicar errores y sugerencias en el repositorio de Axiom. Revisa el contenido antes de publicarlo.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "support@readera.org",
+                    text = "github.com/PabloValencia14/Axiom/issues",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -529,17 +529,20 @@ fun SendFeedbackDialog(onDismiss: () -> Unit) {
         confirmButton = {
             Button(
                 onClick = {
-                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                        data = Uri.parse("mailto:support@readera.org")
-                        putExtra(Intent.EXTRA_SUBJECT, "Comentarios sobre ReadEra")
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        data = Uri.parse("https://github.com/PabloValencia14/Axiom/issues/new")
+                        putExtra(Intent.EXTRA_SUBJECT, "Comentarios sobre Axiom")
                     }
                     try {
-                        context.startActivity(Intent.createChooser(intent, "Enviar correo"))
-                    } catch (_: Exception) {}
+                        context.startActivity(intent)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(context, "No hay un navegador disponible", android.widget.Toast.LENGTH_LONG).show()
+                        return@Button
+                    }
                     onDismiss()
                 }
             ) {
-                Text("ESCRIBA UN EMAIL")
+                Text("ABRIR INCIDENCIA")
             }
         }
     )

@@ -58,7 +58,7 @@ fun DriveSyncScreen(
     val syncManager = remember { GoogleDriveSyncManager(context) }
 
     var accountSelectionSession by remember { mutableStateOf<DriveAccountGuard.Session?>(null) }
-    var userProfile by remember { mutableStateOf(authManager.getUserProfile()) }
+    var userProfile by remember { mutableStateOf(authManager.getSelectedProfile()) }
     var isSyncing by remember { mutableStateOf(false) }
     var lastSyncTime by remember { mutableLongStateOf(syncManager.getLastSyncTime()) }
     var syncMessage by remember { mutableStateOf<String?>(null) }
@@ -80,17 +80,20 @@ fun DriveSyncScreen(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, takeFlags)
-            } catch (_: Exception) {}
-            val docFile = DocumentFile.fromTreeUri(context, uri)
-            val folderName = docFile?.name ?: "Google Drive"
-            syncManager.saveSafFolder(uri, folderName)
-            safFolderName = folderName
-            targetFolderName = folderName
-            isDriveConnected = syncManager.isDriveConnected()
-            syncMessage = "¡Carpeta de Google Drive vinculada: $folderName!"
+            scope.launch {
+                isSyncing = true
+                try {
+                    val folderName = syncManager.linkFolder(uri)
+                    safFolderName = folderName
+                    targetFolderName = folderName
+                    isDriveConnected = syncManager.isDriveConnected()
+                    syncMessage = "Carpeta vinculada · $folderName"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (problem: IllegalStateException) { syncMessage = problem.message }
+                catch (_: Exception) {
+                    syncMessage = "No se pudo vincular la carpeta. Selecciona una con permiso de lectura y escritura."
+                } finally { isSyncing = false }
+            }
         }
     }
 
@@ -184,7 +187,7 @@ fun DriveSyncScreen(
                             if (err is com.google.android.gms.auth.UserRecoverableAuthException) {
                                 try {
                                     err.intent?.let { consentLauncher.launch(it) }
-                                } catch (_: Exception) {}
+                                } catch (error: Exception) { syncMessage = "No se pudo solicitar acceso a Drive. Revisa los permisos de la cuenta." }
                             } else {
                                 syncMessage = "Sesión iniciada con: ${userProfile?.email}"
                             }
@@ -192,7 +195,7 @@ fun DriveSyncScreen(
                     }
                     return@rememberLauncherForActivityResult
                 }
-            } catch (_: Exception) {}
+            } catch (error: Exception) { syncMessage = "No se pudo solicitar acceso a Drive. Revisa los permisos de la cuenta." }
 
             val fallbackEmail = result.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
             if (!fallbackEmail.isNullOrBlank()) {
@@ -444,7 +447,7 @@ fun DriveSyncScreen(
                 Button(
                     onClick = {
                         showCloudInfoDialog = false
-                        safFolderLauncher.launch(null)
+                        safFolderLauncher.launch(syncManager.getSafFolderUri())
                     }
                 ) {
                     Icon(Icons.Default.FolderShared, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -573,8 +576,8 @@ fun DriveSyncScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     val isAuthorizedOAuth = userProfile?.accessToken?.startsWith("ya29") == true
-                                    val hasSafFolder = safFolderName != null
-                                    val isConnectedToDrive = isAuthorizedOAuth || hasSafFolder
+                                    val hasSafFolder = safFolderName != null && isDriveConnected
+                                    val isConnectedToDrive = isDriveConnected
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -589,7 +592,8 @@ fun DriveSyncScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = when {
-                                                hasSafFolder -> "Google Drive conectado ($safFolderName)"
+                                                safFolderName != null && !isDriveConnected -> "Permiso caducado · Vuelve a vincular la carpeta"
+                                                hasSafFolder -> "Carpeta vinculada ($safFolderName)"
                                                 isAuthorizedOAuth -> "Google Drive conectado (API autorizada)"
                                                 else -> "Falta vincular carpeta de Drive"
                                             },
@@ -617,8 +621,8 @@ fun DriveSyncScreen(
 
                         if (userProfile != null) {
                             val isAuthorizedOAuth = userProfile?.accessToken?.startsWith("ya29") == true
-                            val hasSafFolder = safFolderName != null
-                            val isConnectedToDrive = isAuthorizedOAuth || hasSafFolder
+                            val hasSafFolder = safFolderName != null && isDriveConnected
+                            val isConnectedToDrive = isDriveConnected
 
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -627,7 +631,7 @@ fun DriveSyncScreen(
                             ) {
                                 if (!isConnectedToDrive) {
                                     Button(
-                                        onClick = { safFolderLauncher.launch(null) }
+                                        onClick = { safFolderLauncher.launch(syncManager.getSafFolderUri()) }
                                     ) {
                                         Icon(Icons.Default.FolderShared, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -643,7 +647,7 @@ fun DriveSyncScreen(
                                     }
                                 } else {
                                     Button(
-                                        onClick = { safFolderLauncher.launch(null) }
+                                        onClick = { safFolderLauncher.launch(syncManager.getSafFolderUri()) }
                                     ) {
                                         Icon(Icons.Default.FolderShared, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -712,7 +716,7 @@ fun DriveSyncScreen(
                                 Icon(
                                     Icons.Default.FolderShared,
                                     contentDescription = null,
-                                    tint = if (safFolderName != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                    tint = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -724,11 +728,11 @@ fun DriveSyncScreen(
                             }
 
                             FilledTonalButton(
-                                onClick = { safFolderLauncher.launch(null) }
+                                onClick = { safFolderLauncher.launch(syncManager.getSafFolderUri()) }
                             ) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (safFolderName != null) "Cambiar en Drive" else "Vincular carpeta")
+                                Text(if (safFolderName != null && !isDriveConnected) "Volver a vincular" else if (safFolderName != null) "Cambiar carpeta" else "Vincular carpeta")
                             }
                         }
 
@@ -747,9 +751,9 @@ fun DriveSyncScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    if (safFolderName != null) Icons.Default.CheckCircle else Icons.Default.CloudQueue,
+                                    if (safFolderName != null && isDriveConnected) Icons.Default.CheckCircle else Icons.Default.CloudQueue,
                                     contentDescription = null,
-                                    tint = if (safFolderName != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                    tint = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -758,15 +762,17 @@ fun DriveSyncScreen(
                                         text = if (safFolderName != null) "Google Drive / $safFolderName" else "Google Drive / $targetFolderName",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (safFolderName != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
+                                        color = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = if (safFolderName != null)
-                                            "Sincronización activa directamente con la app de Google Drive"
+                                        text = if (safFolderName != null && !isDriveConnected)
+                                            "Permiso caducado. Vuelve a seleccionar la misma carpeta para recuperar el acceso."
+                                        else if (safFolderName != null)
+                                            "Acceso de lectura y escritura concedido"
                                         else
                                             "Pulsa 'Vincular carpeta' para seleccionar tu carpeta en Google Drive",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (safFolderName != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -807,25 +813,25 @@ fun DriveSyncScreen(
                                     if (!isSyncing) {
                                         if (!syncManager.isDriveConnected()) {
                                             syncMessage = "Vincula primero tu carpeta de Google Drive"
-                                            safFolderLauncher.launch(null)
+                                            safFolderLauncher.launch(syncManager.getSafFolderUri())
                                             return@Button
                                         }
                                         isSyncing = true
                                         scope.launch {
-                                            val result = syncManager.performSync()
-                                            isSyncing = false
+                                            val result = try { syncManager.performSync() } finally { isSyncing = false; isDriveConnected = syncManager.isDriveConnected() }
                                             result.onSuccess {
                                                 lastSyncTime = it.lastSyncTimestamp
                                                 syncMessage = buildString {
-                                                    append("¡Sincronización completada! (${it.booksSynced} libros")
+                                                    append("Sincronización completada · ${it.booksSynced} libros")
                                                     if (it.restoredBooks > 0) append(", ${it.restoredBooks} restaurados")
-                                                    append(", ${it.bookmarksSynced} marcadores y ${it.quotesSynced} citas nuevas)")
+                                                    append(", ${it.bookmarksSynced} marcadores y ${it.quotesSynced} citas nuevas")
+                                                    append("\n${it.mergedDrawings} trazos y ${it.mergedCollections} colecciones combinados")
                                                 }
                                             }.onFailure { err ->
                                                 if (err is com.google.android.gms.auth.UserRecoverableAuthException) {
                                                     try {
                                                         err.intent?.let { consentLauncher.launch(it) }
-                                                    } catch (_: Exception) {}
+                                                    } catch (error: Exception) { syncMessage = "No se pudo solicitar acceso a Drive. Revisa los permisos de la cuenta." }
                                                 } else {
                                                     syncMessage = "Error al sincronizar: ${err.localizedMessage}"
                                                 }
@@ -843,7 +849,7 @@ fun DriveSyncScreen(
                                         .then(if (isSyncing) Modifier.rotate(angle) else Modifier)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isSyncing) "Sincronizando..." else "Sincronizar todo")
+                                Text(if (isSyncing) "Comprobando…" else if (!isDriveConnected) "Vincular carpeta" else "Sincronizar todo")
                             }
                         }
                     }
@@ -877,7 +883,7 @@ fun DriveSyncScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(checked = autoSync, onCheckedChange = {
+                            Switch(checked = autoSync, enabled = !isSyncing && (isDriveConnected || autoSync), onCheckedChange = {
                                 autoSync = it
                                 syncManager.isAutoSyncEnabled = it
                             })

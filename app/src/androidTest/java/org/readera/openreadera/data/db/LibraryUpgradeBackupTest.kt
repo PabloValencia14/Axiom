@@ -38,6 +38,33 @@ class LibraryUpgradeBackupTest {
         }
     }
 
+    // Reading a document changes timestamps and progress. Compare document identities
+    // and every annotation column against the pre-session snapshot.
+    @Test fun readingSessionPreservesDocumentsAndAnnotations() {
+        val filename = InstrumentationRegistry.getArguments().getString("baselineBackupFilename")
+        assumeTrue(filename != null)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = context.filesDir.canonicalFile
+        val baseline = File(directory, filename!!).canonicalFile
+        require(baseline.parentFile == directory && baseline.isFile)
+        val current = AppDatabase.getInstance(context).openHelper.writableDatabase
+        current.query("PRAGMA user_version").use { assertTrue(it.moveToFirst()); assertEquals(6, it.getInt(0)) }
+        SQLiteDatabase.openDatabase(baseline.path, null, SQLiteDatabase.OPEN_READONLY).use { previous ->
+            for (table in listOf("books", "quotes", "bookmarks", "drawing_strokes")) {
+                val columns = if (table == "books") listOf("id", "syncId", "title", "author", "filePath", "isTrash") else previous.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                    buildList { while (cursor.moveToNext()) add(cursor.getString(1)) }
+                }
+                val query = "SELECT ${columns.joinToString()} FROM $table ORDER BY id"
+                fun rows(cursor: android.database.Cursor): List<List<String?>> = cursor.use {
+                    buildList { while (cursor.moveToNext()) add((0 until cursor.columnCount).map { column -> cursor.getString(column) }) }
+                }
+                val oldRows = rows(previous.rawQuery(query, null))
+                val newRows = rows(current.query(query))
+                assertTrue("Existing $table contents must survive migration", oldRows == newRows)
+            }
+        }
+    }
+
     @Test fun recoverExistingSnapshotToPrivateFiles() {
         val filename = InstrumentationRegistry.getArguments().getString("recoverBackupFilename")
         assumeTrue(filename != null)

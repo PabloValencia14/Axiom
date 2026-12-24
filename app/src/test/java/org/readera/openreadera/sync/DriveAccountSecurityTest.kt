@@ -379,4 +379,24 @@ class DriveAccountSecurityTest {
         while (thread.state != state && thread.isAlive && System.nanoTime() < deadline) Thread.yield()
         assertEquals("Thread did not reach the expected synchronization barrier", state, thread.state)
     }
+
+    @Test fun expiredTreeCannotSilentlyUseOAuthOrChangeDestination() = runBlocking<Unit> {
+        val prefs = context.getSharedPreferences("drive_sync_data", Context.MODE_PRIVATE)
+        val old = "content://example/tree/expired"
+        prefs.edit().putString("saf_folder_uri", old).apply()
+        val manager = GoogleDriveSyncManager(context)
+        assertFalse(manager.isDriveConnected())
+        assertTrue(manager.performSync().isFailure)
+        assertEquals(old, manager.getSafFolderUri().toString())
+    }
+
+    @Test fun duplicateNamesStopSyncAndInterruptedWritesUseBackup() {
+        val main = "state.json"
+        assertNull(selectSnapshotName(emptyList(), main))
+        assertEquals(main, selectSnapshotName(listOf(main, "$main.previous"), main))
+        assertEquals("$main.previous", selectSnapshotName(listOf("$main.previous", "$main.tmp-2"), main))
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            selectSnapshotName(listOf(main, main), main)
+        }
+    }
 }

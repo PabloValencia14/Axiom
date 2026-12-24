@@ -80,6 +80,7 @@ fun DocumentDetailsScreen(
 
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val snackbarHostState = remember { SnackbarHostState() }
+    var exportForObsidian by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
@@ -93,7 +94,8 @@ fun DocumentDetailsScreen(
                             "No se pudo abrir el documento"
                         }
                         OutputStreamWriter(output, Charsets.UTF_8).use {
-                            it.write(formatBookAnnotationsMarkdown(book, quotesState, bookmarksState))
+                            it.write(if (exportForObsidian) formatBookAnnotationsObsidian(book, quotesState, bookmarksState)
+                                else formatBookAnnotationsMarkdown(book, quotesState, bookmarksState))
                         }
                     }
                 }.isSuccess
@@ -718,11 +720,22 @@ fun DocumentDetailsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        OutlinedButton(onClick = { exportLauncher.launch(exportFileName(book.title)) }) {
+                        OutlinedButton(onClick = { exportForObsidian = false; exportLauncher.launch(exportFileName(book.title)) }) {
                             Icon(Icons.Default.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Exportar citas y marcadores a Markdown")
                         }
+                        OutlinedButton(onClick = {
+                            exportForObsidian = true
+                            exportLauncher.launch(exportFileName(book.title + " - Obsidian"))
+                        }) {
+                            Icon(Icons.Default.Link, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Exportar a Obsidian con enlaces")
+                        }
+                        Text("Copia también el documento original al vault. En PDF, los enlaces abren la página de cada anotación.",
+                            style = MaterialTheme.typography.bodySmall)
+
                         Spacer(modifier = Modifier.height(8.dp))
                         if (quotesState.isEmpty()) {
                             Text(

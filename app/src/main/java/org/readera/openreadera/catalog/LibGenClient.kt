@@ -19,14 +19,13 @@ class LibGenClient(
     private val requestExecutor = CatalogRequestExecutor(client)
     companion object {
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .dns(BypassDns.instance)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
 
-        private val MIRRORS = listOf("https://libgen.is", "https://libgen.rs", "https://libgen.li")
+        private val MIRRORS = listOf("https://libgen.li", "https://libgen.is", "https://libgen.rs")
     }
 
     suspend fun search(
@@ -39,11 +38,14 @@ class LibGenClient(
 
         val results = mutableListOf<CatalogBook>()
 
+        var failure: Exception? = null
+        var responded = false
         // 1. LibGen Non-Fiction / General Search
         for (mirror in MIRRORS) {
             try {
                 val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-                val url = "$mirror/search.php?req=$encoded&open=0&res=25&view=simple&phrase=1&column=def"
+                val url = if (mirror == "https://libgen.li") "$mirror/index.php?req=$encoded"
+                    else "$mirror/search.php?req=$encoded&open=0&res=25&view=simple&phrase=1&column=def"
 
                 val req = Request.Builder()
                     .url(url)
@@ -51,12 +53,21 @@ class LibGenClient(
                     .build()
 
                 val html = requestExecutor.execute(req).use { resp ->
-                    if (resp.isSuccessful) resp.body?.let { it.byteStream().readBoundedText(TransferLimits.CATALOG_PAGE, it.contentLength()) } else null
+                    if (resp.isSuccessful) resp.body?.let { it.byteStream().readBoundedText(TransferLimits.CATALOG_PAGE, it.contentLength()) } else throw CatalogHttpFailure(resp.code)
                 } ?: continue
 
-                val doc = Jsoup.parse(html)
+                val doc = Jsoup.parse(html, "$mirror/")
+                val modern = parseLibGenTable(doc)
+                if (modern.isNotEmpty()) {
+                    results.addAll(modern)
+                    break
+                }
                 val rows = doc.select("table.c tbody tr, table[rules='rows'] tr")
 
+                if (rows.isEmpty() && !doc.text().contains("0 files found", true)) {
+                    throw java.io.IOException("Respuesta no reconocida")
+                }
+                responded = true
                 for (row in rows) {
                     val cols = row.select("td")
                     if (cols.size < 9) continue
@@ -87,7 +98,7 @@ class LibGenClient(
                             language = lang,
                             extension = ext,
                             filesize = size,
-                            rating = "★ 4.9",
+                            rating = "",
                             coverUrl = "",
                             downloadUrl = downloadUrl,
                             description = "Biblioteca libre Library Genesis.",
@@ -97,9 +108,10 @@ class LibGenClient(
                 }
 
                 if (results.isNotEmpty()) break
-            } catch (_: Exception) {}
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { failure = error }
         }
-
+        if (!responded && results.isEmpty()) failure?.let { throw it }
         results
     }
 
@@ -109,15 +121,7 @@ class LibGenClient(
     ): Result<File> = withContext(Dispatchers.IO) {
         var directUrl = book.downloadUrl ?: ""
         if (directUrl.isBlank() || !directUrl.startsWith("http")) {
-            val resolved = LibGenResolver.searchAndResolveDownload(
-                client = client,
-                title = book.title,
-                preferredExtension = book.extension.ifBlank { "epub" },
-                preferredLanguage = book.language ?: "Spanish"
-            )
-            if (resolved != null && resolved.url.isNotBlank()) {
-                directUrl = resolved.url
-            }
+            return@withContext Result.failure(java.io.IOException("La edición elegida no tiene enlace directo."))
         }
 
         if (directUrl.contains("library.lol") || directUrl.contains("ads.php")) {
@@ -142,3 +146,23 @@ class LibGenClient(
         }
     }
 }
+
+internal fun parseLibGenTable(doc: org.jsoup.nodes.Document): List<CatalogBook> =
+    doc.select("table tr").mapNotNull { row ->
+        val cells = row.children().filter { it.tagName() == "td" }
+        if (cells.size != 9) return@mapNotNull null
+        val link = cells[8].selectFirst("a[href*='get.php?md5='], a[href*='ads.php?md5=']") ?: return@mapNotNull null
+        val hash = Regex("(?i)[?&]md5=([0-9a-f]{32})(?:&|$)").find(link.attr("href"))?.groupValues?.get(1)
+            ?: return@mapNotNull null
+        val title = cells[0].select("a[href*='edition.php']").firstOrNull { it.ownText().isNotBlank() }
+            ?.ownText().orEmpty().trim()
+            .ifBlank { cells[0].selectFirst("b")?.text().orEmpty().trim() }
+            .ifBlank { cells[0].ownText().trim() }
+        if (title.isBlank()) return@mapNotNull null
+        CatalogBook(
+            id = "libgen_$hash", title = title, author = cells[1].text(),
+            year = cells[3].text(), language = cells[4].text(), filesize = cells[6].text(),
+            extension = cells[7].text().uppercase(), downloadUrl = link.absUrl("href"),
+            source = CatalogSource.LIBGEN
+        )
+    }

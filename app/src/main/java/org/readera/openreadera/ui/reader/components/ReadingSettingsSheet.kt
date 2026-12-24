@@ -50,6 +50,40 @@ fun ReadingSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            Text("Perfiles de lectura", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Aplica un conjunto de ajustes. Puedes modificarlos después.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReadingPreset.entries.forEach { preset ->
+                    OutlinedButton(
+                        onClick = {
+                            onViewModeChange(preset.viewMode)
+                            onThemeChange(preset.theme)
+                            onZoomChange(1f)
+                            if (!isFixedLayout) {
+                                onFontFamilyChange(preset.fontFamily)
+                                onFontSizeChange(preset.fontSize)
+                                onLineSpacingChange(preset.lineSpacing)
+                                onMarginChange(preset.margin)
+                                onToggleFontBold(false)
+                                if (settings.bionicReading) onToggleBionicReading()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
+                    ) { Text(preset.label, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+            if (isFixedLayout) {
+                Text("En este documento se ajustan el color, el zoom y el paso de página.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Formas de voltear la página
             Text(text = "Formas de voltear la página", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(8.dp))
@@ -111,6 +145,21 @@ fun ReadingSettingsSheet(
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ReaderThemeChoices(settings.theme, onThemeChange)
             }
+            Text(
+                text = "Color seleccionado · ${if (settings.theme == ReaderColorTheme.OLED) "Negro OLED" else settings.theme.displayName}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(ReaderColorTheme.SEPIA to "Sepia", ReaderColorTheme.OLED to "Negro OLED").forEach { (theme, label) ->
+                    FilterChip(
+                        selected = settings.theme == theme,
+                        onClick = { onThemeChange(theme) },
+                        label = { Text(label) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -142,10 +191,10 @@ fun ReadingSettingsSheet(
                     Text(text = "${settings.fontSizeSp}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
                 Slider(
-                    value = settings.fontSizeSp.toFloat(),
+                    value = settings.fontSizeSp.toFloat().coerceIn(10f, 36f),
                     onValueChange = { onFontSizeChange(it.toInt()) },
-                    valueRange = 14f..48f,
-                    steps = 17
+                    valueRange = 10f..36f,
+                    steps = 25
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -267,4 +316,18 @@ fun ReadingSettingsSheet(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+private enum class ReadingPreset(
+    val label: String,
+    val viewMode: ReaderViewMode,
+    val theme: ReaderColorTheme,
+    val fontFamily: String,
+    val fontSize: Int,
+    val lineSpacing: Float,
+    val margin: Int
+) {
+    NOVEL("Novela", ReaderViewMode.PAGED, ReaderColorTheme.SEPIA, "Serif", 20, 1.4f, 24),
+    COMIC("Cómic", ReaderViewMode.PAGED, ReaderColorTheme.DAY, "SansSerif", 18, 1.2f, 8),
+    ACADEMIC("Académico", ReaderViewMode.VERTICAL_SCROLL, ReaderColorTheme.DAY, "SansSerif", 18, 1.5f, 20)
 }

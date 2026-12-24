@@ -26,6 +26,10 @@ internal class ReaderRenderCache(val maxBytes: Int) {
         cache.put(Key(page, preview), bitmap)
     }
 
+    fun removePage(page: Int) {
+        cache.snapshot().keys.filter { it.page == page }.forEach(cache::remove)
+    }
+
     fun retainPages(pages: Set<Int>) {
         cache.snapshot().keys.filter { it.page !in pages }.forEach(cache::remove)
     }
@@ -37,8 +41,10 @@ internal class ReaderRenderCache(val maxBytes: Int) {
 internal fun readerPrefetchPages(center: Int, total: Int, doublePage: Boolean, direction: Int): List<Int> {
     val step = if (doublePage) 2 else 1
     val forward = if (direction < 0) -step else step
+    val offsets = if (doublePage) intArrayOf(forward, -forward, 2 * forward)
+        else intArrayOf(forward, -forward, 2 * forward, 3 * forward, -2 * forward)
     return buildList {
-        for (offset in intArrayOf(forward, -forward, 2 * forward)) {
+        for (offset in offsets) {
             val first = center + offset
             for (page in first until first + step) {
                 if (page in 0 until total && page !in center until center + step) add(page)

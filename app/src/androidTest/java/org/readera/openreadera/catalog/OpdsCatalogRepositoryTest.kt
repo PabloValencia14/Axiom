@@ -9,7 +9,19 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OpdsCatalogRepositoryTest {
-    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val base = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val isolatedName = "opds_test_" + java.util.UUID.randomUUID()
+    private val context = object : android.content.ContextWrapper(base) {
+        override fun getApplicationContext(): android.content.Context = this
+        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+            require(name == "opds_catalog_prefs")
+            return base.getSharedPreferences(isolatedName, mode)
+        }
+    }
+
+    @org.junit.After fun cleanup() {
+        base.deleteSharedPreferences(isolatedName)
+    }
 
     @Test fun atomRelationsAndRelativeLinksAreResolvedAgainstResponseUrl() {
         val repo = OpdsCatalogRepository(context)
@@ -88,7 +100,7 @@ class OpdsCatalogRepositoryTest {
 
     @Test fun credentialsAreEncryptedAtRestAndRemovedWithCatalog() {
         val prefs = context.getSharedPreferences("opds_catalog_prefs", android.content.Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
+        assertTrue(prefs.all.isEmpty())
         val repo = OpdsCatalogRepository(context)
         assertThrows(IllegalArgumentException::class.java) {
             repo.addCatalog("Incomplete", "https://catalog.example/opds", null, "password-only")

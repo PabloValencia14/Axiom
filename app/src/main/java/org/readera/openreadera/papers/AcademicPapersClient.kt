@@ -45,7 +45,8 @@ class AcademicPapersClient internal constructor(
     ): List<AcademicPaper> = withContext(Dispatchers.IO) {
         val results = mutableListOf<AcademicPaper>()
         try {
-            val cleanQ = query.trim().ifBlank { "artificial intelligence" }
+            val cleanQ = query.trim()
+            if (cleanQ.isEmpty()) return@withContext emptyList()
             val catPrefix = when (category) {
                 "Informática / CS" -> "cat:cs* AND "
                 "Física" -> "cat:physics* AND "
@@ -68,7 +69,10 @@ class AcademicPapersClient internal constructor(
             val resp = requests.execute(req)
             val xml = resp.use { it.body?.string() ?: "" }
 
-            if (resp.isSuccessful && xml.isNotBlank()) {
+            if (!resp.isSuccessful || !xml.contains("<feed") || !xml.contains("</feed>") || xml.contains("arxiv.org/api/errors")) {
+                throw java.io.IOException("Respuesta no válida de arXiv")
+            }
+            run {
                 val entryPattern = Pattern.compile("<entry>(.*?)</entry>", Pattern.DOTALL)
                 val entryMatcher = entryPattern.matcher(xml)
 
@@ -82,7 +86,7 @@ class AcademicPapersClient internal constructor(
                     // Id / arXiv Link
                     val idMatch = Pattern.compile("<id>(.*?)</id>", Pattern.DOTALL).matcher(entryContent)
                     val rawId = if (idMatch.find()) idMatch.group(1)?.trim() ?: "" else ""
-                    val cleanId = rawId.substringAfterLast("/abs/").substringAfterLast("/")
+                    val cleanId = rawId.substringAfterLast("/abs/")
 
                     // Summary
                     val sumMatch = Pattern.compile("<summary>(.*?)</summary>", Pattern.DOTALL).matcher(entryContent)
@@ -133,13 +137,8 @@ class AcademicPapersClient internal constructor(
                     }
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error querying arXiv API", e)
-        }
-
-        if (results.isEmpty()) {
-            results.addAll(getFallbackPapers(query))
-        }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { throw java.io.IOException("No se pudo consultar arXiv", error) }
 
         results
     }
@@ -215,55 +214,5 @@ class AcademicPapersClient internal constructor(
         val book = StorageScanner.scanSingleFile(context, file) ?: return
         app.repository.updateBook(book.copy(title = paper.title, author = paper.authors.take(3).joinToString(", ") +
             if (paper.authors.size > 3) " et al." else ""))
-    }
-
-    private fun getFallbackPapers(query: String = ""): List<AcademicPaper> {
-        return listOf(
-            AcademicPaper(
-                id = "1706.03762",
-                title = "Attention Is All You Need",
-                authors = listOf("Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit", "Llion Jones", "Aidan N. Gomez", "Łukasz Kaiser", "Illia Polosukhin"),
-                publishedYear = "2017",
-                summary = "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose the Transformer, a novel architecture based solely on attention mechanisms.",
-                primaryCategory = "cs.CL",
-                pdfUrl = "https://arxiv.org/pdf/1706.03762.pdf"
-            ),
-            AcademicPaper(
-                id = "1512.03385",
-                title = "Deep Residual Learning for Image Recognition (ResNet)",
-                authors = listOf("Kaiming He", "Xiangyu Zhang", "Shaoqing Ren", "Jian Sun"),
-                publishedYear = "2015",
-                summary = "Deeper neural networks are more difficult to train. We present a residual learning framework to ease the training of networks that are substantially deeper than those used previously.",
-                primaryCategory = "cs.CV",
-                pdfUrl = "https://arxiv.org/pdf/1512.03385.pdf"
-            ),
-            AcademicPaper(
-                id = "1406.2661",
-                title = "Generative Adversarial Nets (GANs)",
-                authors = listOf("Ian J. Goodfellow", "Jean Pouget-Abadie", "Mehdi Mirza", "Bing Xu", "David Warde-Farley", "Sherjil Ozair", "Aaron Courville", "Yoshua Bengio"),
-                publishedYear = "2014",
-                summary = "We propose a new framework for estimating generative models via an adversarial process, in which we simultaneously train two models: a generative model G that captures the data distribution, and a discriminative model D.",
-                primaryCategory = "stat.ML",
-                pdfUrl = "https://arxiv.org/pdf/1406.2661.pdf"
-            ),
-            AcademicPaper(
-                id = "1810.04805",
-                title = "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
-                authors = listOf("Jacob Devlin", "Ming-Wei Chang", "Kenton Lee", "Kristina Toutanova"),
-                publishedYear = "2018",
-                summary = "We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers. BERT obtains new state-of-the-art results on eleven NLP tasks.",
-                primaryCategory = "cs.CL",
-                pdfUrl = "https://arxiv.org/pdf/1810.04805.pdf"
-            ),
-            AcademicPaper(
-                id = "2005.14165",
-                title = "Language Models are Few-Shot Learners (GPT-3)",
-                authors = listOf("Tom B. Brown", "Benjamin Mann", "Nick Ryder", "Melanie Subbiah", "Jared Kaplan", "Dario Amodei"),
-                publishedYear = "2020",
-                summary = "Recent work has demonstrated substantial gains on many NLP tasks and benchmarks through pre-training on a large corpus of text followed by fine-tuning on a specific task. We demonstrate that scaling language models greatly improves few-shot performance.",
-                primaryCategory = "cs.CL",
-                pdfUrl = "https://arxiv.org/pdf/2005.14165.pdf"
-            )
-        )
     }
 }

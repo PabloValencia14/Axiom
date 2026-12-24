@@ -11,8 +11,6 @@ data class StatsSummary(
     val todayMinutes: Int,
     val totalHours: Float,
     val totalPagesRead: Int,
-    val completedBooks: Int,
-    val averageWpm: Int,
     val weeklyMinutes: List<Pair<String, Int>> // e.g. ("Lun", 35), ("Mar", 45)...
 )
 
@@ -45,12 +43,6 @@ class ReadingStatsManager(context: Context) {
 
         // 3. Update streaks
         updateStreak(todayStr)
-    }
-
-    @Synchronized
-    fun recordBookCompleted() {
-        val count = prefs.getInt("completed_books", 0) + 1
-        prefs.edit().putInt("completed_books", count).apply()
     }
 
     private fun updateStreak(todayStr: String) {
@@ -97,7 +89,6 @@ class ReadingStatsManager(context: Context) {
             prefs.getInt("current_streak", 0) else 0
         val bestStreak = prefs.getInt("best_streak", 0)
         val totalPagesRead = prefs.getInt("total_pages_read", 0)
-        val completedBooks = prefs.getInt("completed_books", 0)
 
         // Weekly breakdown (last 7 days)
         val weekly = mutableListOf<Pair<String, Int>>()
@@ -118,11 +109,6 @@ class ReadingStatsManager(context: Context) {
             todayMinutes = todayMinutes,
             totalHours = totalHours,
             totalPagesRead = totalPagesRead,
-            completedBooks = completedBooks,
-            // The reader records pages and time, not words. Returning a
-            // fabricated WPM is worse than showing that this metric is not
-            // available yet.
-            averageWpm = 0,
             weeklyMinutes = weekly
         )
     }

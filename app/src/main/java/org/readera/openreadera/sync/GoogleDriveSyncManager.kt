@@ -1,6 +1,7 @@
 package org.readera.openreadera.sync
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -137,7 +138,42 @@ class GoogleDriveSyncManager(
 
     fun getSafFolderName(): String? = prefs.getString("saf_folder_name", null)
 
-    fun saveSafFolder(uri: Uri, displayName: String) = DriveAccountGuard.updateIdentity {
+    fun hasFolderGrant(uri: Uri): Boolean = try {
+        context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission && it.isWritePermission
+        }
+    } catch (_: SecurityException) { false }
+
+    private fun checkedFolder(uri: Uri): DocumentFile {
+        check(hasFolderGrant(uri)) { "Se ha perdido el permiso de la carpeta. Vuelve a vincularla." }
+        val folder = DocumentFile.fromTreeUri(context, uri)
+        check(folder != null && folder.isDirectory && folder.canRead() && folder.canWrite()) {
+            "La carpeta no está disponible para lectura y escritura. Comprueba la conexión y los permisos."
+        }
+        return folder
+    }
+
+    suspend fun linkFolder(uri: Uri): String = withContext(Dispatchers.IO) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val resolver = context.contentResolver
+        val previous = resolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+        resolver.takePersistableUriPermission(uri, flags)
+        try {
+            val folder = checkedFolder(uri)
+            val name = folder.name ?: "Carpeta de sincronización"
+            selectSnapshotName(snapshotNames(folder), STATE_FILE_NAME)
+            currentCoroutineContext().ensureActive()
+            saveSafFolder(uri, name)
+            name
+        } catch (failure: Exception) {
+            if (previous == null && uri != getSafFolderUri()) {
+                runCatching { resolver.releasePersistableUriPermission(uri, flags) }
+            }
+            throw failure
+        }
+    }
+
+    private fun saveSafFolder(uri: Uri, displayName: String) = DriveAccountGuard.updateIdentity {
         val cleanName = displayName.trim().ifBlank { "Google Drive" }
         prefs.edit().putString("saf_folder_uri", uri.toString()).putString("saf_folder_name", cleanName)
             .putString("target_folder_name", cleanName)
@@ -160,14 +196,15 @@ class GoogleDriveSyncManager(
     }
 
     fun isDriveConnected(): Boolean {
-        return getSafFolderUri() != null || (authManager.getUserProfile()?.accessToken?.startsWith("ya29") == true)
+        val folder = getSafFolderUri()
+        return if (folder != null) hasFolderGrant(folder)
+        else authManager.getSelectedProfile()?.accessToken?.startsWith("ya29") == true
     }
 
 
     suspend fun performSync(): Result<DriveSyncStats> = processSyncMutex.withLock {
         withContext(Dispatchers.IO) {
             try {
-                authManager.getUserProfile()
                 val (session, profile) = DriveAccountGuard.locked {
                     val selected = authManager.getSelectedProfile()
                     DriveAccountGuard.capture() to selected
@@ -176,10 +213,12 @@ class GoogleDriveSyncManager(
                 session.attach(job)
                 activeSession = session
                 var token = profile?.accessToken
-                if (profile != null && (token.isNullOrBlank() || !token.startsWith("ya29"))) {
+                if (getSafFolderUri() == null && profile != null && (token.isNullOrBlank() || !token.startsWith("ya29"))) {
                     authManager.fetchOAuthToken(profile.email).getOrNull()?.let { token = it }
                 }
 
+                session.checkCurrent()
+                check(getSafFolderUri() != null || token?.startsWith("ya29") == true) { "Vincula una carpeta o autoriza Drive antes de sincronizar." }
                 val remoteState = readRemoteState(token)
                 val remoteRoot = remoteState?.takeIf(String::isNotBlank)
                     ?.let(DriveSyncSnapshotCodec::migrateToCurrent)
@@ -290,12 +329,32 @@ class GoogleDriveSyncManager(
         }
     }
 
+    // DocumentFile.findFile returns the first match and can confuse a failed
+    // listing with an empty folder. Drive permits duplicate display names.
+    private fun snapshotNames(folder: DocumentFile): List<String> {
+        val tree = folder.uri
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+            tree, android.provider.DocumentsContract.getDocumentId(tree)
+        )
+        val column = android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        return checkNotNull(context.contentResolver.query(children, arrayOf(column), null, null, null)) {
+            "No se pudo consultar la carpeta. La sincronización se ha detenido."
+        }.use { cursor ->
+            check(!cursor.extras.getBoolean(android.provider.DocumentsContract.EXTRA_LOADING)) {
+                "Drive aún está cargando la carpeta. Inténtalo de nuevo."
+            }
+            buildList {
+                while (cursor.moveToNext()) cursor.getString(0)?.let { add(it) }
+            }
+        }
+    }
+
     private fun readRemoteState(token: String?): String? {
         val safUri = getSafFolderUri()
         if (safUri != null) {
-            val folder = DocumentFile.fromTreeUri(context, safUri)
-                ?: throw IllegalStateException("La carpeta de sincronización ya no está disponible")
-            val stateFile = folder.findFile(STATE_FILE_NAME) ?: return null
+            val folder = checkedFolder(safUri)
+            val name = selectSnapshotName(snapshotNames(folder), STATE_FILE_NAME) ?: return null
+            val stateFile = checkNotNull(folder.findFile(name)) { "El archivo de sincronización ya no está disponible." }
             val input = context.contentResolver.openInputStream(stateFile.uri)
                 ?: throw IllegalStateException("No se pudo leer el estado de sincronización")
             return input.readBoundedText(TransferLimits.SNAPSHOT, stateFile.length())
@@ -323,8 +382,7 @@ class GoogleDriveSyncManager(
         require(bytes.size.toLong() <= TransferLimits.SNAPSHOT) { "Snapshot too large" }
         val safUri = getSafFolderUri()
         if (safUri != null) {
-            val folder = DocumentFile.fromTreeUri(context, safUri)
-                ?: throw IllegalStateException("La carpeta de sincronización ya no está disponible")
+            val folder = checkedFolder(safUri)
             if (!folder.canWrite()) {
                 throw IllegalStateException("La carpeta de sincronización no permite escribir")
             }
@@ -344,12 +402,20 @@ class GoogleDriveSyncManager(
                 output.use { out -> session.withOutput(out, job) { it.write(bytes) } }
 
                 checkNotNull(activeSession).commit {
-                    val previous = folder.findFile(STATE_FILE_NAME)
-                    if (previous != null && !previous.delete()) {
-                        throw IllegalStateException("No se pudo sustituir el estado anterior de sincronización")
+                    val names = snapshotNames(folder)
+                    selectSnapshotName(names, STATE_FILE_NAME)
+                    val previous = if (STATE_FILE_NAME in names) checkNotNull(folder.findFile(STATE_FILE_NAME)) else null
+                    val backup = "$STATE_FILE_NAME.previous"
+                    if (previous != null) {
+                        val stale = if (backup in names) checkNotNull(folder.findFile(backup)) else null
+                        check(stale == null || stale.delete()) { "No se pudo renovar la copia anterior." }
+                        check(previous.renameTo(backup)) { "No se pudo conservar el estado anterior." }
                     }
-                    if (!temp.renameTo(STATE_FILE_NAME)) {
-                        throw IllegalStateException("No se pudo finalizar el estado de sincronización")
+                    try {
+                        check(temp.renameTo(STATE_FILE_NAME)) { "No se pudo publicar el nuevo estado." }
+                    } catch (failure: Exception) {
+                        if (previous != null) runCatching { previous.renameTo(STATE_FILE_NAME) }
+                        throw failure
                     }
                 }
             } catch (error: Exception) {
@@ -924,5 +990,17 @@ class GoogleDriveSyncManager(
 
     fun triggerImmediateBackgroundSync() {
         DriveSyncWorker.enqueueImmediateSync(context)
+    }
+}
+
+internal fun selectSnapshotName(names: List<String>, primary: String): String? {
+    val backup = "$primary.previous"
+    check(names.count { it == primary } <= 1 && names.count { it == backup } <= 1) {
+        "Hay copias duplicadas de $primary. Selecciona una carpeta sin duplicados. No se ha sobrescrito ninguna copia."
+    }
+    return when {
+        primary in names -> primary
+        backup in names -> backup
+        else -> null
     }
 }

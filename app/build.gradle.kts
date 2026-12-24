@@ -78,15 +78,18 @@ android {
         applicationId = "org.readera.openreadera"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.1"
+        versionCode = 18
+        versionName = "1.5.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
-                arguments += listOf("-DANDROID_STL=c++_static")
+                arguments += listOf(
+                    "-DANDROID_STL=c++_static",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                )
             }
         }
         ndk {
@@ -94,7 +97,12 @@ android {
         }
     }
 
-    sourceSets.getByName("androidTest").assets.srcDir(mobiFixtureAssets)
+    sourceSets.getByName("androidTest").assets.srcDir(copyMobiFixtureForAndroidTest)
+    // Keep Kotlin internal method names aligned when testing an installed release.
+    if (providers.gradleProperty("axiomReleaseTests").orNull == "true") {
+        testBuildType = "release"
+        sourceSets.getByName("androidTest").java.srcDir("src/debug/java")
+    }
 
     buildTypes {
         release {
@@ -131,6 +139,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -142,11 +153,6 @@ android {
 }
 tasks.configureEach {
     if (name == "processDebugUnitTestJavaRes") dependsOn(extractPdfBoxUnitTestResources)
-}
-tasks.configureEach {
-    if (name == "mergeDebugAndroidTestAssets") {
-        dependsOn(copyMobiFixtureForAndroidTest)
-    }
 }
 
 

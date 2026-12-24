@@ -56,6 +56,7 @@ fun ReaderTopBar(
     isOled: Boolean = false,
     isWritingMode: Boolean = false,
     onWritingModeToggle: () -> Unit = {},
+    onStudy: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -102,6 +103,7 @@ fun ReaderTopBar(
             }
 
             if (!isPhone) {
+                IconButton(onClick = onStudy) { Icon(Icons.Default.AutoStories, "Estudio") }
                 IconButton(onClick = onStartTts) {
                     Icon(
                         imageVector = Icons.Default.VolumeUp,
@@ -218,6 +220,11 @@ fun ReaderTopBar(
                     onDismissRequest = { showMoreMenu = false }
                 ) {
                     if (isPhone) {
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Default.AutoStories, null) },
+                            text = { Text("Estudio") },
+                            onClick = { showMoreMenu = false; onStudy() }
+                        )
                         DropdownMenuItem(
                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
                             text = { Text("Configuración de lectura") },

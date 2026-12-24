@@ -419,19 +419,21 @@ class PdfReadingTest {
                 store.put("pdf", model)
                 model.setViewportDimensions(2136, 3200)
             }
-            awaitCondition { model.uiState.value.currentPageBitmap?.width ?: 0 >= 3000 }
+            awaitCondition { model.uiState.value.currentPageBitmap?.width?.let { it in 1800..2400 } == true }
             assertEquals(4, model.uiState.value.currentPage)
             instrumentation.sendStatus(0, Bundle().apply {
                 putString("stream", "PDF reader firstSharpMs=${(SystemClock.elapsedRealtimeNanos() - started) / 1e6}\n")
             })
             val firstShown = checkNotNull(model.uiState.value.currentPageBitmap)
+            assertFalse(firstShown.isRecycled)
             main { model.goToPage(5) }
             awaitCondition {
-                model.uiState.value.currentPageBitmap?.width ?: 0 >= 3000 &&
+                model.uiState.value.currentPageBitmap?.width?.let { it in 1800..2400 } == true &&
                     !model.uiState.value.isLoadingPage &&
                     model.uiState.value.currentPageBitmap?.getPixel(0, 0) == pageColor(5)
             }
             val nextShown = checkNotNull(model.uiState.value.currentPageBitmap)
+            assertFalse(nextShown.isRecycled)
             main {
                 model.goToPage(4)
                 assertSame(firstShown, model.uiState.value.currentPageBitmap)
@@ -449,12 +451,18 @@ class PdfReadingTest {
             instrumentation.waitForIdleSync()
             assertSame(unchanged, model.uiState.value.currentPageBitmap)
             assertEquals(5, model.uiState.value.currentPage)
+            val beforeViewportChange = checkNotNull(model.uiState.value.currentPageBitmap)
             main { model.setViewportDimensions(3200, 2136) }
-            awaitCondition { model.uiState.value.currentPageBitmap?.width == 4096 }
+            awaitCondition {
+                val updated = model.uiState.value.currentPageBitmap
+                updated !== beforeViewportChange && updated?.width?.let { it in 2000..2400 } == true
+            }
+            assertNotSame(beforeViewportChange, model.uiState.value.currentPageBitmap)
             assertEquals(pageColor(5), model.uiState.value.currentPageBitmap!!.getPixel(0, 0))
             // Compose can still hold old images after viewport invalidation or cache eviction.
             assertFalse(firstShown.isRecycled)
             assertFalse(nextShown.isRecycled)
+            assertFalse(beforeViewportChange.isRecycled)
             assertEquals(pageColor(4), firstShown.getPixel(0, 0))
             main { listOf(1, 7, 2, 0, 6, 7).forEach(model::goToPage) }
             awaitCondition { model.uiState.value.currentPage == 7 && model.uiState.value.currentPageBitmap?.getPixel(0, 0) == pageColor(7) }
@@ -467,10 +475,15 @@ class PdfReadingTest {
             assertEquals(2, model.uiState.value.currentPage)
             assertEquals(pageColor(2), model.uiState.value.currentPageBitmap!!.getPixel(0, 0))
             assertEquals(pageColor(3), model.uiState.value.secondPageBitmap!!.getPixel(0, 0))
+            val bitmapBeforeThemeChange = checkNotNull(model.uiState.value.currentPageBitmap)
             main { model.updateTheme(ReaderColorTheme.NIGHT) }
-            awaitCondition { model.uiState.value.currentPageBitmap?.getPixel(0, 0) != pageColor(2) }
+            awaitCondition { model.uiState.value.settings.theme == ReaderColorTheme.NIGHT }
+            assertSame(bitmapBeforeThemeChange, model.uiState.value.currentPageBitmap)
+            assertEquals(pageColor(2), model.uiState.value.currentPageBitmap!!.getPixel(0, 0))
             main { model.updateTheme(ReaderColorTheme.DAY) }
-            awaitCondition { model.uiState.value.currentPageBitmap?.getPixel(0, 0) == pageColor(2) }
+            awaitCondition { model.uiState.value.settings.theme == ReaderColorTheme.DAY }
+            assertSame(bitmapBeforeThemeChange, model.uiState.value.currentPageBitmap)
+            assertEquals(pageColor(2), model.uiState.value.currentPageBitmap!!.getPixel(0, 0))
         } finally {
             main { store.clear() }
             // Allow the existing asynchronous progress writer and engine close to finish.

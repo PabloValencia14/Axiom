@@ -37,6 +37,7 @@ internal class DocumentLocationPolicy(
 
     // Windows canonicalFile does not resolve symbolic links. Android's canonicalFile
     // does, and keeps this boundary compatible with API 24 (NIO paths need API 26).
+    @android.annotation.SuppressLint("NewApi") // NIO is reached only by Windows JVM tests.
     private fun File.resolvedFile(): File =
         if (File.separatorChar == '\\' && exists()) toPath().toRealPath().toFile() else canonicalFile
 

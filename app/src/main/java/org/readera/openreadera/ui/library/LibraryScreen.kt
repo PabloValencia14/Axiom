@@ -87,6 +87,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenBookDetails: (Long) -> Unit,
     onOpenReader: (Long) -> Unit = {},
+    onOpenMatch: (Long, Int) -> Unit = { id, _ -> onOpenReader(id) },
     onOpenFile: (Uri) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
@@ -94,6 +95,13 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val expandedNavigation = LocalConfiguration.current.screenWidthDp >= 840
+    val destination = libraryDestination(state.currentSection)
+    var showContentSearch by remember { mutableStateOf(false) }
+    val selectDestination: (LibraryDestination) -> Unit = { target ->
+        if (target == LibraryDestination.MORE) scope.launch { drawerState.open() }
+        else viewModel.setSection(target.sections.first())
+    }
 
     val preferences = remember(context) {
         (context.applicationContext as? OpenReadEraApplication)?.preferences ?: ReaderPreferences(context)
@@ -442,137 +450,26 @@ fun LibraryScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 LazyColumn(modifier = Modifier.weight(1f)) {
-                    item {
-                        DrawerNavEntry("Leyendo ahora", Icons.AutoMirrored.Filled.MenuBook, state.currentSection == LibrarySection.READING_NOW) {
-                            viewModel.setSection(LibrarySection.READING_NOW)
-                            scope.launch { drawerState.close() }
+                    LibraryDestination.entries.forEach { group ->
+                        item {
+                            Text(group.label, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(group.sections) { section ->
+                            DrawerNavEntry(section.title, group.icon, state.currentSection == section) {
+                                viewModel.setSection(section)
+                                scope.launch { drawerState.close() }
+                            }
                         }
                     }
                     item {
-                        DrawerNavEntry("Libros y documentos", Icons.Default.LibraryBooks, state.currentSection == LibrarySection.ALL_DOCUMENTS) {
-                            viewModel.setSection(LibrarySection.ALL_DOCUMENTS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Favoritos", Icons.Default.Star, state.currentSection == LibrarySection.FAVORITES) {
-                            viewModel.setSection(LibrarySection.FAVORITES)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Para leer", Icons.Default.BookmarkBorder, state.currentSection == LibrarySection.TO_READ) {
-                            viewModel.setSection(LibrarySection.TO_READ)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Leídos", Icons.Default.DoneAll, state.currentSection == LibrarySection.HAVE_READ) {
-                            viewModel.setSection(LibrarySection.HAVE_READ)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Autores", Icons.Default.Person, state.currentSection == LibrarySection.AUTHORS) {
-                            viewModel.setSection(LibrarySection.AUTHORS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Series", Icons.Default.ViewCarousel, state.currentSection == LibrarySection.SERIES) {
-                            viewModel.setSection(LibrarySection.SERIES)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Categorías y colecciones", Icons.Default.FolderSpecial, state.currentSection == LibrarySection.COLLECTIONS) {
-                            viewModel.setSection(LibrarySection.COLLECTIONS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Formatos", Icons.Default.Description, state.currentSection == LibrarySection.FORMATS) {
-                            viewModel.setSection(LibrarySection.FORMATS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Carpetas", Icons.Default.Folder, state.currentSection == LibrarySection.FOLDERS) {
-                            viewModel.setSection(LibrarySection.FOLDERS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Citas y notas", Icons.Default.FormatQuote, state.currentSection == LibrarySection.QUOTES) {
-                            viewModel.setSection(LibrarySection.QUOTES)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Descargas", Icons.Default.Download, state.currentSection == LibrarySection.DOWNLOADS) {
-                            viewModel.setSection(LibrarySection.DOWNLOADS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Descargar Libros", Icons.Default.CloudDownload, state.currentSection == LibrarySection.ZLIBRARY) {
-                            viewModel.setSection(LibrarySection.ZLIBRARY)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Catálogos OPDS", Icons.Default.RssFeed, state.currentSection == LibrarySection.OPDS_CATALOGS) {
-                            viewModel.setSection(LibrarySection.OPDS_CATALOGS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Papers Académicos (arXiv)", Icons.Default.School, state.currentSection == LibrarySection.ACADEMIC_PAPERS) {
-                            viewModel.setSection(LibrarySection.ACADEMIC_PAPERS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Cómics y Manga", Icons.Default.CollectionsBookmark, state.currentSection == LibrarySection.COMICS_MANGA) {
-                            viewModel.setSection(LibrarySection.COMICS_MANGA)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Diario de Lecturas", Icons.Default.RateReview, state.currentSection == LibrarySection.JOURNAL) {
-                            viewModel.setSection(LibrarySection.JOURNAL)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Estadísticas de lectura", Icons.Default.BarChart, state.currentSection == LibrarySection.READING_STATS) {
-                            viewModel.setSection(LibrarySection.READING_STATS)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Sincronización Drive", Icons.Default.CloudSync, state.currentSection == LibrarySection.DRIVE_SYNC) {
-                            viewModel.setSection(LibrarySection.DRIVE_SYNC)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        DrawerNavEntry("Papelera", Icons.Default.Delete, state.currentSection == LibrarySection.TRASH) {
-                            viewModel.setSection(LibrarySection.TRASH)
-                            scope.launch { drawerState.close() }
-                        }
-                    }
-                    item {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-                    item {
-                        DrawerNavEntry("Configuraciones", Icons.Default.Settings, false) {
+                        DrawerNavEntry("Ajustes", Icons.Default.Settings, false) {
                             scope.launch { drawerState.close() }
                             onOpenSettings()
                         }
                     }
                     item {
-                        DrawerNavEntry("Enviar comentario", Icons.Default.Feedback, false) {
+                        DrawerNavEntry("Comentarios sobre Axiom", Icons.Default.Feedback, false) {
                             scope.launch { drawerState.close() }
                             showFeedbackDialog = true
                         }
@@ -581,7 +478,28 @@ fun LibraryScreen(
             }
         }
     ) {
+        Row(Modifier.fillMaxSize()) {
+        if (expandedNavigation) {
+            NavigationRail {
+                Spacer(Modifier.height(16.dp))
+                LibraryDestination.entries.forEach { target ->
+                    NavigationRailItem(selected = destination == target,
+                        onClick = { selectDestination(target) },
+                        icon = { Icon(target.icon, target.label) }, label = { Text(target.label) })
+                }
+            }
+        }
         Scaffold(
+            modifier = Modifier.weight(1f),
+            bottomBar = {
+                if (!expandedNavigation) NavigationBar {
+                    LibraryDestination.entries.forEach { target ->
+                        NavigationBarItem(selected = destination == target,
+                            onClick = { selectDestination(target) },
+                            icon = { Icon(target.icon, target.label) }, label = { Text(target.label) })
+                    }
+                }
+            },
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -613,40 +531,9 @@ fun LibraryScreen(
                                     Text(state.selectedFolder?.folderName ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 }
                             } else {
-                                Column {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier.size(16.dp),
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = Color.White
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.axiom_launcher_mark),
-                                                contentDescription = null,
-                                                tint = Color.Unspecified,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(1.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = "Axiom",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Text(
-                                        text = state.currentSection.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(if (destination == LibraryDestination.NOTES) "Citas y notas" else destination.label,
+                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         },
                         navigationIcon = {
@@ -715,6 +602,9 @@ fun LibraryScreen(
                                     state.currentSection == LibrarySection.READING_NOW -> "Buscar en leyendo ahora"
                                     state.currentSection == LibrarySection.TRASH -> "Buscar en papelera"
                                     else -> "Buscar libros y documentos"
+                                }
+                                IconButton(onClick = { showContentSearch = true }) {
+                                    Icon(Icons.Default.FindInPage, contentDescription = "Buscar en el contenido de todos los documentos")
                                 }
                                 IconButton(onClick = { viewModel.setSearchOpen(!state.isSearchOpen) }) {
                                     Icon(Icons.Default.Search, contentDescription = searchPlaceholder)
@@ -987,9 +877,19 @@ fun LibraryScreen(
                                 }
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                     )
-
+                    if (!state.isSearchOpen && destination.sections.size > 1 &&
+                        state.selectedAuthor == null && state.selectedSeries == null && state.selectedFolder == null &&
+                        state.selectedCollection == null && state.selectedFormat == null) {
+                        ScrollableTabRow(selectedTabIndex = destination.sections.indexOf(state.currentSection),
+                            edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.surface) {
+                            destination.sections.forEach { section ->
+                                Tab(selected = section == state.currentSection, onClick = { viewModel.setSection(section) },
+                                    text = { Text(if (section == LibrarySection.ALL_DOCUMENTS) "Todos" else section.title, maxLines = 1) })
+                            }
+                        }
+                    }
                     // Contextual Search View with History
                     AnimatedVisibility(visible = state.isSearchOpen && state.currentSection != LibrarySection.ZLIBRARY) {
                         Surface(
@@ -1543,6 +1443,11 @@ fun LibraryScreen(
         }
     }
 
+    }
+
+    if (showContentSearch) {
+        LibraryContentSearchDialog(state.allActiveBooks, onOpenMatch) { showContentSearch = false }
+    }
     // Dialogs
     if (showSortDialog) {
         SortDialog(
@@ -1737,7 +1642,7 @@ private fun BookGridView(
     val columns = if (isCompact) {
         if (isTablet) GridCells.Adaptive(minSize = 360.dp) else GridCells.Fixed(1)
     } else {
-        GridCells.Adaptive(minSize = if (screenWidth < 360) 240.dp else 275.dp)
+        GridCells.Adaptive(minSize = if (isTablet) 160.dp else 132.dp)
     }
     val horizontalPadding = when {
         isWide -> 24.dp
@@ -1794,7 +1699,7 @@ private fun BookGridView(
             }
         }
         items(books, key = { it.id }) { book ->
-            ReadEraBookCard(
+            LibraryBookCard(
                 book = book,
                 onClick = { onOpenBookDetails(book.id) },
                 onOpenReader = { onOpenReader(book.id) },
@@ -1820,7 +1725,8 @@ private fun BookActions(
     onOpenCollections: () -> Unit,
     onMoveToTrash: () -> Unit,
     onEdit: () -> Unit,
-    onRemoveFromReadingNow: (() -> Unit)? = null
+    onRemoveFromReadingNow: (() -> Unit)? = null,
+    menuOnly: Boolean = false
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -1829,7 +1735,7 @@ private fun BookActions(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Favorito: acción inmediata, siempre visible (área táctil >=48dp)
-        IconButton(
+        if (!menuOnly) IconButton(
             onClick = onToggleFavorite,
             modifier = Modifier.size(48.dp)
         ) {
@@ -1860,6 +1766,10 @@ private fun BookActions(
                 onDismissRequest = { showMenu = false }
             ) {
                 // 1. Para leer
+                if (menuOnly) DropdownMenuItem(
+                    text = { Text(if (book.isFavorite) "Quitar de favoritos" else "Añadir a favoritos") },
+                    onClick = { showMenu = false; onToggleFavorite() }
+                )
                 DropdownMenuItem(
                     text = { Text(if (book.isToRead) "Quitar de Para leer" else "Para leer") },
                     leadingIcon = {
@@ -1993,7 +1903,7 @@ private fun BookActions(
 }
 
 @Composable
-private fun ReadEraBookCard(
+private fun LibraryBookCard(
     book: Book,
     onClick: () -> Unit,
     onOpenReader: () -> Unit = {},
@@ -2006,13 +1916,7 @@ private fun ReadEraBookCard(
     onRemoveFromReadingNow: (() -> Unit)? = null,
     isCompact: Boolean = false
 ) {
-    val isPhone = LocalConfiguration.current.screenWidthDp < 600
-    val coverWidth = if (isPhone) 76.dp else 84.dp
-    val coverHeight = if (isPhone) 110.dp else 122.dp
-    val formattedSize = remember(book.fileSize) {
-        val mb = book.fileSize / (1024.0 * 1024.0)
-        if (mb >= 1.0) "%.1f MB".format(mb) else "${book.fileSize / 1024} KB"
-    }
+
     val isReadable = DocumentFormatCapabilities.isReadable(book.format)
 
     if (isCompact) {
@@ -2112,7 +2016,7 @@ private fun ReadEraBookCard(
                             )
                         }
                         Text(
-                            text = formattedSize,
+                            text = android.text.format.Formatter.formatShortFileSize(LocalContext.current, book.fileSize),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2144,155 +2048,44 @@ private fun ReadEraBookCard(
             }
         }
     } else {
-        // Modo Cuadrícula: tarjeta densa responsiva con barra inferior simplificada (solo 2 iconos)
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { onClick() },
-            shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                ) {
-                    // Portada de libro (clic directo para abrir lector)
-                    Box(
-                        modifier = Modifier
-                            .width(coverWidth)
-                            .height(coverHeight)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .clickable { onOpenReader() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!book.coverPath.isNullOrBlank() && File(book.coverPath).exists()) {
-                            AsyncImage(
-                                model = File(book.coverPath),
-                                contentDescription = book.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Default.Book,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = book.format.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
+        Column(Modifier.fillMaxWidth()) {
+            val shape = RoundedCornerShape(12.dp)
+            val palette = MaterialTheme.colorScheme
+            val tone = listOf(palette.primaryContainer, palette.secondaryContainer, palette.tertiaryContainer)
+                .get(book.title.hashCode().mod(3))
+            Box(Modifier.fillMaxWidth().aspectRatio(.70f).clip(shape).background(tone)
+                .clickable { if (isReadable) onOpenReader() else onClick() }) {
+                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center) {
+                    Text(book.format.uppercase(), style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        maxLines = 5, overflow = TextOverflow.Ellipsis)
+                }
+                book.coverPath?.takeIf { it.isNotBlank() }?.let { cover ->
+                    AsyncImage(model = File(cover), contentDescription = "Abrir ${book.title}",
+                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(color = palette.primary, contentColor = palette.onPrimary, shape = RoundedCornerShape(6.dp)) {
+                        Text(if (book.isHaveRead) "Leído" else book.format.uppercase(), Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    // Metadatos: Título, Autor, Formato/tamaño, Categoría, Progreso
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(coverHeight),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = book.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = book.author,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    color = if (isReadable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(4.dp),
-                                    border = if (!isReadable) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
-                                ) {
-                                    Text(
-                                        text = DocumentFormatCapabilities.badgeText(book.format),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isReadable) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Text(
-                                    text = formattedSize,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!isReadable) {
-                                Text(
-                                    text = "Formato indexado",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            DocumentCategoryButton(book)
-                            if (book.progressPercent > 0f) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { (book.progressPercent / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                )
-                            }
-                        }
+                    if (book.isFavorite) Surface(color = Color.Black.copy(alpha = .74f), shape = CircleShape) {
+                        Icon(Icons.Default.Star, "Favorito", Modifier.size(22.dp).padding(3.dp), tint = Color.White)
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                // Pie de tarjeta simplificado: solo Favorito + Desbordamiento (ambos >=48dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BookActions(
-                        book = book,
-                        onToggleFavorite = onToggleFavorite,
-                        onToggleToRead = onToggleToRead,
-                        onToggleHaveRead = onToggleHaveRead,
-                        onOpenCollections = onOpenCollections,
-                        onMoveToTrash = onMoveToTrash,
-                        onEdit = onEdit,
-                        onRemoveFromReadingNow = onRemoveFromReadingNow
-                    )
+                if (book.progressPercent > 0) {
+                    LinearProgressIndicator(progress = { (book.progressPercent / 100f).coerceIn(0f,1f) },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp),
+                        color = palette.primary, trackColor = Color.Black.copy(alpha = .42f))
                 }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(book.title, modifier = Modifier.weight(1f).clickable(onClick = onClick).heightIn(min = 48.dp).padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BookActions(book, onToggleFavorite, onToggleToRead, onToggleHaveRead, onOpenCollections,
+                    onMoveToTrash, onEdit, onRemoveFromReadingNow, menuOnly = true)
             }
         }
     }

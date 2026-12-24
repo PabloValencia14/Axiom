@@ -254,11 +254,7 @@ class StorageScanner(
                                         val posStr = dataObj.optString("doc_position", "")
                                         val docFileNameTitle = dataObj.optString("doc_file_name_title", "")
 
-                                        val matchedBook = currentBooks.find { b ->
-                                            (uri.isNotBlank() && b.sha1?.let { uri.contains(it, ignoreCase = true) } == true) ||
-                                            (docFileNameTitle.isNotBlank() && File(b.filePath).nameWithoutExtension.startsWith(docFileNameTitle.take(15), ignoreCase = true)) ||
-                                            (docTitle.isNotBlank() && (b.title.contains(docTitle, ignoreCase = true) || docTitle.contains(b.title, ignoreCase = true)))
-                                        }
+                                        val matchedBook = matchReadEraBook(currentBooks, uri, docFileNameTitle, docTitle)
 
                                         if (matchedBook != null) {
                                             var updated = matchedBook
@@ -328,102 +324,6 @@ class StorageScanner(
                 }
             }
 
-            // Legacy seed is additive and one-time: rescans must preserve user collections.
-            if (scanPrefs.getBoolean("readera_collections_seeded_v2", false)) return
-
-            // 3. Ensure known titles and authors for graphic novels
-            val intermediateBooks = repository.getAllBooksList()
-            for (b in intermediateBooks) {
-                val fn = File(b.filePath).name.lowercase()
-                var modified = false
-                var nb = b
-                if (fn.contains("pers") && (nb.author == "Desconocido" || nb.author.isBlank())) {
-                    nb = nb.copy(title = "Persépolis", author = "Marjane Satrapi")
-                    modified = true
-                } else if (fn.contains("vendetta") && (nb.author == "Desconocido" || nb.author.isBlank())) {
-                    nb = nb.copy(title = "V de Vendetta", author = "Alan Moore")
-                    modified = true
-                }
-                if (modified) repository.updateBook(nb)
-            }
-
-            // 4. Ensure all 5 ReadEra collections exist
-            val standardCollections = listOf(
-                "Ciencia-ficcion",
-                "Cómics",
-                "Libros",
-                "Literatura",
-                "Novela-grafica"
-            )
-            for (name in standardCollections) {
-                val existing = repository.getCollectionByName(name)
-                if (existing == null) {
-                    repository.addCollection(name)
-                }
-            }
-
-            val currentCollections = repository.getAllCollectionsList()
-            fun findCollId(target: String): Long? {
-                return currentCollections.find { it.name.equals(target, ignoreCase = true) }?.id
-                    ?: currentCollections.find { it.name.contains(target.take(4), ignoreCase = true) }?.id
-            }
-
-            val cfId = findCollId("Ciencia-ficcion")
-            val comId = findCollId("Cómics")
-            val libId = findCollId("Libros")
-            val litId = findCollId("Literatura")
-            val novId = findCollId("Novela-grafica")
-
-            Log.i(TAG, "Collections: cf=$cfId, com=$comId, lib=$libId, lit=$litId, nov=$novId")
-
-            // 5. Merge legacy assignments without deleting any existing memberships.
-            val allBooks = repository.getAllBooksList()
-            val crossRefs = mutableListOf<BookCollectionCrossRef>()
-            for (book in allBooks) {
-                val raw = (File(book.filePath).name + " " + book.title).lowercase()
-                val assignedColls = mutableListOf<Long>()
-
-                val isSciFi = raw.contains("1984") ||
-                              raw.contains("tres cue") ||
-                              raw.contains("tres cuerpos") ||
-                              raw.contains("exhala") ||
-                              raw.contains("fahrenheit") ||
-                              raw.contains("451") ||
-                              raw.contains("materia oscura") ||
-                              raw.contains("hail mary") ||
-                              raw.contains("mundo feliz")
-
-                val isLit = raw.contains("extranjero") ||
-                            raw.contains("tiempo perdido") ||
-                            raw.contains("ceguera") ||
-                            raw.contains("karamazov")
-
-                val isComic = raw.contains("pers") ||
-                              raw.contains("vendetta")
-
-                if (isSciFi) {
-                    cfId?.let { assignedColls.add(it) }
-                    libId?.let { assignedColls.add(it) }
-                }
-                if (isLit) {
-                    litId?.let { assignedColls.add(it) }
-                    libId?.let { assignedColls.add(it) }
-                }
-                if (isComic) {
-                    comId?.let { assignedColls.add(it) }
-                    novId?.let { assignedColls.add(it) }
-                }
-
-                for (cId in assignedColls.distinct()) {
-                    crossRefs.add(BookCollectionCrossRef(bookId = book.id, collectionId = cId))
-                }
-                Log.i(TAG, "Assigned book ${book.id} (${book.title}) to colls: $assignedColls")
-            }
-            repository.addBookCollections(crossRefs)
-            scanPrefs.edit().putBoolean("readera_collections_seeded_v2", true).apply()
-            Log.i(TAG, "Merged ${crossRefs.size} legacy collection cross-references.")
-
-            Log.i(TAG, "syncReadEraCollectionsAndState finished successfully.")
         } catch (e: Exception) {
             Log.e(TAG, "Error syncing ReadEra collections and state", e)
         }
@@ -561,4 +461,14 @@ class StorageScanner(
             }
         }
     }
+}
+
+internal fun matchReadEraBook(books: List<Book>, uri: String, filename: String, title: String): Book? {
+    val hashes = Regex("(?i)(?<![a-f0-9])[a-f0-9]{40}(?![a-f0-9])")
+        .findAll(uri).map { it.value.lowercase() }.toSet()
+    if (hashes.isNotEmpty()) return books.filter { it.sha1?.lowercase() in hashes }.singleOrNull()
+    val byFile = books.filter { filename.isNotBlank() && File(it.filePath).nameWithoutExtension.equals(filename, true) }
+    val byTitle = books.filter { title.isNotBlank() && it.title.equals(title, true) }
+    if (byFile.isNotEmpty() && byTitle.isNotEmpty()) return byFile.intersect(byTitle.toSet()).singleOrNull()
+    return (byFile.ifEmpty { byTitle }).singleOrNull()
 }

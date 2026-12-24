@@ -135,7 +135,7 @@ class DocumentScanProcessor(context: Context) {
         }
     }
 
-    suspend fun pdfToImages(source: File, outputDir: File): List<File> = withContext(Dispatchers.IO) {
+    suspend fun pdfToImages(source: File, outputDir: File, consume: ((File) -> Unit)? = null): List<File> = withContext(Dispatchers.IO) {
         require(source.isFile && source.canRead()) { "Source PDF is not readable" }
         require(outputDir.isDirectory || outputDir.mkdirs()) { "Cannot create output directory" }
         val output = ArrayList<File>()
@@ -159,7 +159,7 @@ class DocumentScanProcessor(context: Context) {
                         atomicWrite(file) { stream ->
                             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw IOException("Image encoding failed")
                         }
-                        output += file
+                        if (consume == null) output += file else try { consume(file) } finally { file.delete() }
                     } finally {
                         bitmap.recycle()
                     }

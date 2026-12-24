@@ -30,8 +30,7 @@ class GoogleBooksClient(
 
         try {
             val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-            // Search Google Books API with Spanish language priority
-            val url = "https://www.googleapis.com/books/v1/volumes?q=$encoded&langRestrict=es&maxResults=20"
+            val url = "https://www.googleapis.com/books/v1/volumes?q=$encoded&maxResults=20"
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36")
@@ -39,16 +38,17 @@ class GoogleBooksClient(
                 .build()
 
             val body = client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() ?: "" else ""
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else throw CatalogHttpFailure(resp.code)
             }
 
-            if (body.startsWith("{")) {
+            if (body.trimStart().startsWith("{")) {
                 val json = JSONObject(body)
                 val items = json.optJSONArray("items")
                 if (items != null) {
                     for (i in 0 until items.length()) {
                         val item = items.getJSONObject(i)
                         val id = item.optString("id", "")
+                        if (id.isBlank()) continue
                         val vol = item.optJSONObject("volumeInfo") ?: continue
 
                         val title = vol.optString("title", "Sin título")
@@ -69,6 +69,11 @@ class GoogleBooksClient(
                         val rawLang = vol.optString("language", "es")
                         val cleanLang = if (rawLang.equals("es", true)) "Español" else rawLang.uppercase()
 
+                        val access = item.optJSONObject("accessInfo")
+                        val direct = listOf("epub", "pdf").firstNotNullOfOrNull { format ->
+                            access?.optJSONObject(format)?.optString("downloadLink")
+                                ?.takeIf { it.startsWith("https://") }?.let { format.uppercase() to it }
+                        }
                         val pageCount = vol.optInt("pageCount", 0)
                         val filesizeStr = if (pageCount > 0) "$pageCount págs." else "Google Books"
 
@@ -79,11 +84,11 @@ class GoogleBooksClient(
                                 author = authors,
                                 year = publishedDate.take(4),
                                 language = cleanLang,
-                                extension = "EPUB",
+                                extension = direct?.first ?: "Ficha",
                                 filesize = filesizeStr,
-                                rating = "★ 4.9",
+                                rating = "",
                                 coverUrl = coverUrl,
-                                downloadUrl = null, // Will be resolved dynamically upon download
+                                downloadUrl = direct?.second,
                                 description = if (description.isNotBlank()) description else "Obra indexada en Google Books (${if (publisher.isNotBlank()) "$publisher, " else ""}$publishedDate).",
                                 source = CatalogSource.GOOGLE_BOOKS
                             )
@@ -92,7 +97,7 @@ class GoogleBooksClient(
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            throw e
         }
 
         list
@@ -102,55 +107,10 @@ class GoogleBooksClient(
         book: CatalogBook,
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        if (downloader == null) {
-            return@withContext Result.failure(Exception("Descargador no disponible"))
+        if (book.downloadUrl.isNullOrBlank()) {
+            return@withContext Result.failure(java.io.IOException("Esta ficha no incluye una descarga directa."))
         }
-
-        // 1. First attempt: resolve directly from LibGen CDN with Spanish priority
-        try {
-            val resolved = LibGenResolver.searchAndResolveDownload(
-                client = client,
-                title = book.title,
-                preferredExtension = "epub",
-                preferredLanguage = "Spanish"
-            )
-            if (resolved != null && resolved.url.isNotBlank()) {
-                val resolvedBook = book.copy(downloadUrl = resolved.url, extension = resolved.extension)
-                val res = downloader.download(resolvedBook, onProgress)
-                if (res.isSuccess) return@withContext res
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // 2. Second attempt: title + author in LibGen CDN
-        if (book.author.isNotBlank() && !book.author.contains("desconocido", true)) {
-            try {
-                val query = "${book.title} ${book.author}"
-                val resolved = LibGenResolver.searchAndResolveDownload(
-                    client = client,
-                    title = query,
-                    preferredExtension = "epub",
-                    preferredLanguage = "Spanish"
-                )
-                if (resolved != null && resolved.url.isNotBlank()) {
-                    val resolvedBook = book.copy(downloadUrl = resolved.url, extension = resolved.extension)
-                    val res = downloader.download(resolvedBook, onProgress)
-                    if (res.isSuccess) return@withContext res
-                }
-            } catch (_: Exception) {}
-        }
-
-        // 3. Third attempt: Open Access Repositories (Internet Archive, Gutenberg)
-        try {
-            val fallback = downloader.downloadFallbackByTitle(book, onProgress)
-            if (fallback.isSuccess) return@withContext fallback
-        } catch (_: Exception) {}
-
-        Result.failure(
-            Exception(
-                "No se encontró descarga directa para '${book.title}'. Prueba buscando en LibGen, Anna's Archive o Z-Library."
-            )
-        )
+        downloader?.download(book, onProgress)
+            ?: Result.failure(java.io.IOException("Descargador no disponible."))
     }
 }

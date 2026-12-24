@@ -1,8 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#78716C</color>
-    <color name="primary_dark">#44403C</color>
-    <color name="accent">#D97706</color>
-    <color name="background_light">#F8F9FA</color>
-    <color name="background_dark">#121212</color>
+    <color name="launch_surface">#F5F7F8</color>
 </resources>

@@ -18,7 +18,8 @@ data class ZLibBook(
     val publisher: String? = null,
     val source: CatalogSource = CatalogSource.Z_LIBRARY,
     val isDownloaded: Boolean = false,
-    val localFilePath: String? = null
+    val localFilePath: String? = null,
+    val detailUrl: String? = null
 )
 
 data class ZLibProfile(

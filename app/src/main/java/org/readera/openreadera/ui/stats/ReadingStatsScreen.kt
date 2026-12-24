@@ -32,7 +32,7 @@ fun ReadingStatsScreen(
     val statsManager = remember { ReadingStatsManager(context) }
     val application = context.applicationContext as org.readera.openreadera.OpenReadEraApplication
     val completed by application.repository.getHaveRead().collectAsState(initial = emptyList())
-    val stats = statsManager.getStatsSummary().copy(completedBooks = completed.size)
+    val stats = statsManager.getStatsSummary()
 
 
     val isPhone = LocalConfiguration.current.screenWidthDp < 600
@@ -85,7 +85,7 @@ fun ReadingStatsScreen(
                     MetricCard(
                         modifier = Modifier.weight(1f),
                         title = "Total leído",
-                        value = String.format("%.1fh", stats.totalHours),
+                        value = String.format(java.util.Locale.getDefault(), "%.1f h", stats.totalHours),
                         subtext = "En todos tus libros",
                         icon = Icons.Default.HourglassBottom,
                         iconColor = MaterialTheme.colorScheme.secondary
@@ -106,7 +106,7 @@ fun ReadingStatsScreen(
                     MetricCard(
                         modifier = Modifier.weight(1f),
                         title = "Libros terminados",
-                        value = "${stats.completedBooks}",
+                        value = "${completed.size}",
                         subtext = "Completados al 100%",
                         icon = Icons.Default.EmojiEvents,
                         iconColor = Color(0xFFF59E0B)
@@ -129,7 +129,7 @@ fun ReadingStatsScreen(
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     title = "Total leído",
-                    value = String.format("%.1fh", stats.totalHours),
+                    value = String.format(java.util.Locale.getDefault(), "%.1f h", stats.totalHours),
                     subtext = "En todos tus libros",
                     icon = Icons.Default.HourglassBottom,
                     iconColor = MaterialTheme.colorScheme.secondary
@@ -145,7 +145,7 @@ fun ReadingStatsScreen(
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     title = "Libros terminados",
-                    value = "${stats.completedBooks}",
+                    value = "${completed.size}",
                     subtext = "Completados al 100%",
                     icon = Icons.Default.EmojiEvents,
                     iconColor = Color(0xFFF59E0B)
@@ -174,23 +174,11 @@ fun ReadingStatsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Minutos dedicados a la lectura cada día",
+                            text = "${stats.weeklyMinutes.sumOf { it.second }} min en total",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    AssistChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                if (stats.averageWpm > 0) {
-                                    "Velocidad media: ~${stats.averageWpm} ppm"
-                                } else {
-                                    "Velocidad media: sin datos"
-                                }
-                            )
-                        }
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -205,7 +193,7 @@ fun ReadingStatsScreen(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     stats.weeklyMinutes.forEach { (day, minutes) ->
-                        val targetFraction = (minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0.04f, 1f)
+                        val targetFraction = (minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
                         val animatedFraction by animateFloatAsState(
                             targetValue = targetFraction,
                             animationSpec = tween(durationMillis = 600),
@@ -215,7 +203,7 @@ fun ReadingStatsScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Bottom,
-                            modifier = Modifier.width(56.dp)
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = if (minutes > 0) "${minutes}m" else "-",
@@ -226,8 +214,8 @@ fun ReadingStatsScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .width(32.dp)
-                                    .fillMaxHeight(animatedFraction)
+                                    .fillMaxWidth(.65f)
+                                    .height(112.dp * animatedFraction)
                                     .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                                     .background(
                                         if (minutes > 0) MaterialTheme.colorScheme.primary

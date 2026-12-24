@@ -108,6 +108,8 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    // Activity.dispatchKeyEvent is public on all supported Android versions.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         org.readera.openreadera.ui.reader.ReaderEventBus.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
 

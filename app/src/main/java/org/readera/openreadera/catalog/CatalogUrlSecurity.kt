@@ -126,6 +126,8 @@ internal class CatalogRequestExecutor(client: OkHttpClient) {
             if (currentUrl.host != nextUrl.host || currentUrl.port != nextUrl.port) {
                 nextRequest.removeHeader("Authorization")
                     .removeHeader("Cookie")
+                    .removeHeader("remix-userid")
+                    .removeHeader("remix-userkey")
                     .removeHeader("Referer")
                     .removeHeader("Origin")
             }

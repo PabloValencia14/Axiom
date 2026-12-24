@@ -18,15 +18,21 @@ class CbzEngine : DocumentEngine {
 
     private var zipFile: ZipFile? = null
     private val imageEntries = mutableListOf<ZipEntry>()
+    private val pageSizes = mutableMapOf<Int, PageSize>()
 
     override fun open(path: String, password: String?): Boolean {
+        try {
+            zipFile?.close()
+        } catch (_: Exception) {}
+        zipFile = null
+        pageSizes.clear()
+        imageEntries.clear()
         return try {
             val file = File(path)
             if (!file.exists() || !file.canRead()) return false
 
             val zip = ZipFile(file)
             zipFile = zip
-            imageEntries.clear()
 
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
@@ -64,10 +70,11 @@ class CbzEngine : DocumentEngine {
     override fun getPageCount(): Int = maxOf(1, imageEntries.size)
 
     override fun getPageSize(pageIndex: Int): PageSize {
+        pageSizes[pageIndex]?.let { return it }
         val entry = imageEntries.getOrNull(pageIndex) ?: return PageSize(1200f, 1800f)
         val zip = zipFile ?: return PageSize(1200f, 1800f)
 
-        return try {
+        val size = try {
             zip.getInputStream(entry).use { stream ->
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeStream(stream, null, opts)
@@ -80,6 +87,8 @@ class CbzEngine : DocumentEngine {
         } catch (_: Exception) {
             PageSize(1200f, 1800f)
         }
+        pageSizes[pageIndex] = size
+        return size
     }
 
     override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions): Boolean {
@@ -88,19 +97,26 @@ class CbzEngine : DocumentEngine {
 
         var decodedBitmap: Bitmap? = null
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            val pageSize = pageSizes[pageIndex] ?: run {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+                PageSize(bounds.outWidth.toFloat(), bounds.outHeight.toFloat()).also {
+                    pageSizes[pageIndex] = it
+                }
+            }
+            val sourceWidth = pageSize.width.toInt()
+            val sourceHeight = pageSize.height.toInt()
 
             val decodeScale = minOf(
-                targetBitmap.width.toFloat() / bounds.outWidth,
-                targetBitmap.height.toFloat() / bounds.outHeight
+                targetBitmap.width.toFloat() / sourceWidth,
+                targetBitmap.height.toFloat() / sourceHeight
             ) * options.zoom
-            val requiredWidth = bounds.outWidth * decodeScale
-            val requiredHeight = bounds.outHeight * decodeScale
+            val requiredWidth = sourceWidth * decodeScale
+            val requiredHeight = sourceHeight * decodeScale
             var sampleSize = 1
-            while (bounds.outWidth / (sampleSize * 2) >= requiredWidth &&
-                bounds.outHeight / (sampleSize * 2) >= requiredHeight
+            while (sourceWidth / (sampleSize * 2) >= requiredWidth &&
+                sourceHeight / (sampleSize * 2) >= requiredHeight
             ) {
                 sampleSize *= 2
             }
@@ -182,5 +198,6 @@ class CbzEngine : DocumentEngine {
         } catch (_: Exception) {}
         zipFile = null
         imageEntries.clear()
+        pageSizes.clear()
     }
 }

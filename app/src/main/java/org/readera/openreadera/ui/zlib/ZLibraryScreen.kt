@@ -1,6 +1,8 @@
 package org.readera.openreadera.ui.zlib
 
 import android.os.Environment
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -67,7 +69,6 @@ fun ZLibraryScreen(
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                // Unified Search Bar: searches all 5 engines concurrently via API
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -77,7 +78,7 @@ fun ZLibraryScreen(
                         onValueChange = { viewModel.updateQuery(it) },
                         placeholder = {
                             Text(
-                                "Buscar en todos los motores (LibGen, Z-Lib, Anna's, Ebookelo, Gutenberg)...",
+                                "Buscar por título o autor",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -147,7 +148,8 @@ fun ZLibraryScreen(
                         CatalogSource.EBOOKELO to "Ebookelo",
                         CatalogSource.STANDARD_EBOOKS to "Std Ebooks",
                         CatalogSource.GUTENBERG to "Gutenberg",
-                        CatalogSource.OPEN_LIBRARY to "OpenLib"
+                        CatalogSource.OPEN_LIBRARY to "Open Library",
+                        CatalogSource.GOOGLE_BOOKS to "Google Books"
                     )
                     items(sources) { (src, label) ->
                         FilterChip(
@@ -184,55 +186,6 @@ fun ZLibraryScreen(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Fixed suggested search queries
-                val recommendations = listOf(
-                    "Bucear en verano",
-                    "Sara Stridsberg",
-                    "Beckomberga",
-                    "El bosque oscuro",
-                    "El marciano",
-                    "Rebelión en la granja",
-                    "La peste",
-                    "Crónicas marcianas",
-                    "Crimen y castigo",
-                    "La metamorfosis",
-                    "Dune",
-                    "Watchmen"
-                )
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(end = 2.dp)
-                        ) {
-                            Text(
-                                "Búsquedas sugeridas",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                    items(recommendations) { rec ->
-                        SuggestionChip(
-                            onClick = {
-                                viewModel.updateQuery(rec)
-                                viewModel.search()
-                            },
-                            label = { Text(rec, fontSize = 11.sp) }
-                        )
-                    }
-                }
             }
         }
     ) { paddingValues ->
@@ -241,7 +194,7 @@ fun ZLibraryScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (state.isLoading) {
+            if (state.isLoading && state.books.isEmpty()) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -249,7 +202,7 @@ fun ZLibraryScreen(
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        "Buscando libros simultáneamente en LibGen, Z-Lib, Anna's, Ebookelo, Standard Ebooks...",
+                        "Buscando en ${state.selectedSource.displayName}…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -271,17 +224,22 @@ fun ZLibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        "No se encontraron libros para '${state.searchQuery}'.",
+                        state.searchMessage ?: "Busca un libro por título o autor",
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Prueba con otro autor o título. La búsqueda consulta todos los motores en paralelo.",
+                        "Fuente · ${state.selectedSource.displayName}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (state.selectedSource == CatalogSource.Z_LIBRARY && state.searchMessage != null) {
+                        Button(onClick = { viewModel.openAccountDialog(true) }) {
+                            Text(if (state.isUserLoggedIn) "Gestionar cuenta" else "Iniciar sesión")
+                        }
+                    }
                 }
             } else {
                 // Responsive Grid: 3 columns on tablet landscape/wide, 2 columns on medium, 1 on phone
@@ -299,11 +257,19 @@ fun ZLibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(state.books, key = { "${it.source.name}_${it.id}" }) { book ->
-                        val downloadState = state.downloadStates[book.id]
+                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                        val downloadState = state.downloadStates[catalogDownloadKey(book.source, book.id)]
                         ZLibBookCard(
                             book = book,
                             downloadState = downloadState,
-                            onDownloadClick = { viewModel.downloadBook(book) },
+                            onDownloadClick = {
+                                if (book.detailUrl != null) {
+                                    runCatching { uriHandler.openUri(book.detailUrl) }
+                                        .onFailure { viewModel.findOtherEditions(book) }
+                                } else if (book.extension == "Ficha" || (downloadState?.error != null && book.source != CatalogSource.Z_LIBRARY)) {
+                                    viewModel.findOtherEditions(book)
+                                } else viewModel.downloadBook(book)
+                            },
                             onOpenBookClick = {
                                 val file = resolveDownloadedBookFile(book.title, book.author, book.extension, downloadState?.savedFilePath)
                                 file?.let { onOpenBook(it.absolutePath) }
@@ -311,6 +277,7 @@ fun ZLibraryScreen(
                         )
                     }
                 }
+                if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
 
             // Auth Prompt Dialog when tapping Download on Z-Library restricted book without session
@@ -326,12 +293,6 @@ fun ZLibraryScreen(
                                 "Para descargar '${book.title}' desde Z-Library, necesitas iniciar sesión o configurar tu token (remix_userid y remix_userkey).",
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "Consejo: Los libros de Ebookelo, Anna's, Gutenberg y Open Library se descargan directamente vía API sin necesidad de cuenta.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     },
                     confirmButton = {
@@ -345,8 +306,8 @@ fun ZLibraryScreen(
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { viewModel.dismissAuthPrompt() }) {
-                            Text("Cancelar")
+                        TextButton(onClick = { viewModel.searchAlternatives() }) {
+                            Text("Buscar en otros catálogos")
                         }
                     }
                 )
@@ -362,6 +323,8 @@ fun ZLibraryScreen(
                     userName = state.userName,
                     downloadsLeft = state.downloadsLeft,
                     currentMirror = state.customMirror,
+                    busy = state.authenticating,
+                    accountMessage = state.accountMessage,
                     onLogin = { email, pass -> viewModel.login(email, pass) },
                     onLoginWithToken = { id, key -> viewModel.loginWithToken(id, key) },
                     onLogout = { viewModel.logout() },
@@ -381,12 +344,11 @@ fun ZLibBookCard(
     onOpenBookClick: () -> Unit
 ) {
     val isLocalFileExisting = remember(book.id, downloadState) {
-        if (downloadState?.isCompleted == true) true
-        else {
+        run {
             resolveDownloadedBookFile(book.title, book.author, book.extension, downloadState?.savedFilePath) != null
         }
     }
-    val isCompleted = downloadState?.isCompleted == true || isLocalFileExisting
+    val isCompleted = isLocalFileExisting
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -587,7 +549,7 @@ fun ZLibBookCard(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("DESCARGAR", fontSize = 12.sp)
+                                Text(if (book.detailUrl != null) "Abrir ficha" else if (downloadState?.error != null && book.source == CatalogSource.Z_LIBRARY) "Reintentar" else if (book.extension == "Ficha" || downloadState?.error != null) "Buscar otras ediciones" else "Descargar", fontSize = 12.sp)
                             }
                         }
                     }
@@ -604,6 +566,8 @@ fun ZLibAccountDialog(
     userName: String?,
     downloadsLeft: Int,
     currentMirror: String,
+    busy: Boolean,
+    accountMessage: String?,
     onLogin: (String, String) -> Unit,
     onLoginWithToken: (String, String) -> Unit,
     onLogout: () -> Unit,
@@ -612,19 +576,23 @@ fun ZLibAccountDialog(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var tokenUserId by remember { mutableStateOf("") }
     var tokenUserKey by remember { mutableStateOf("") }
     var mirrorInput by remember { mutableStateOf(currentMirror) }
-    var tabIndex by remember { mutableStateOf(0) }
+    var tabIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var showLoginForm by remember { mutableStateOf(!isLoggedIn) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         title = {
-            Text(if (isLoggedIn && !showLoginForm) "Cuenta Z-Library" else "Iniciar Sesión en Z-Library")
+            Text(if (isLoggedIn && !showLoginForm) "Cuenta Z-Library" else "Iniciar sesión en Z-Library")
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                accountMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 8.dp)) }
                 if (isLoggedIn && !showLoginForm) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -665,7 +633,7 @@ fun ZLibAccountDialog(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cambiar de Cuenta / Reingresar")
+                        Text("Cambiar de cuenta")
                     }
 
                     Button(
@@ -673,24 +641,24 @@ fun ZLibAccountDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Cerrar Sesión")
+                        Text("Cerrar sesión")
                     }
                 } else {
                     TabRow(selectedTabIndex = tabIndex) {
                         Tab(
                             selected = tabIndex == 0,
                             onClick = { tabIndex = 0 },
-                            text = { Text("Login", fontSize = 12.sp) }
+                            text = { Text("Cuenta", fontSize = 12.sp) }
                         )
                         Tab(
                             selected = tabIndex == 1,
                             onClick = { tabIndex = 1 },
-                            text = { Text("Token / Cookie", fontSize = 12.sp) }
+                            text = { Text("Token", fontSize = 12.sp) }
                         )
                         Tab(
                             selected = tabIndex == 2,
                             onClick = { tabIndex = 2 },
-                            text = { Text("Mirror", fontSize = 12.sp) }
+                            text = { Text("Servidor", fontSize = 12.sp) }
                         )
                     }
 
@@ -699,7 +667,7 @@ fun ZLibAccountDialog(
                     when (tabIndex) {
                         0 -> {
                             Text(
-                                "Inicia sesión con tu cuenta oficial de Z-Library (singlelogin.rs):",
+                                "Servidor · $currentMirror",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -707,13 +675,25 @@ fun ZLibAccountDialog(
                             OutlinedTextField(
                                 value = email,
                                 onValueChange = { email = it },
-                                label = { Text("Email") },
+                                label = { Text("Correo electrónico") },
+                                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
+                                enabled = !busy,
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = password,
+                                enabled = !busy,
+                                visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None
+                                    else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            if (showPassword) "Ocultar contraseña" else "Mostrar contraseña")
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                                 onValueChange = { password = it },
                                 label = { Text("Contraseña") },
                                 singleLine = true,
@@ -721,11 +701,11 @@ fun ZLibAccountDialog(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(
-                                onClick = { onLogin(email.trim(), password.trim()) },
-                                enabled = email.isNotBlank() && password.isNotBlank(),
+                                onClick = { showPassword = false; onLogin(email.trim(), password) },
+                                enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Iniciar Sesión")
+                                Text("Iniciar sesión")
                             }
                         }
                         1 -> {
@@ -745,6 +725,8 @@ fun ZLibAccountDialog(
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = tokenUserKey,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                                 onValueChange = { tokenUserKey = it },
                                 label = { Text("remix_userkey") },
                                 singleLine = true,
@@ -753,7 +735,7 @@ fun ZLibAccountDialog(
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = { onLoginWithToken(tokenUserId.trim(), tokenUserKey.trim()) },
-                                enabled = tokenUserId.isNotBlank() && tokenUserKey.isNotBlank(),
+                                enabled = !busy && tokenUserId.isNotBlank() && tokenUserKey.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Guardar Token")
@@ -761,7 +743,7 @@ fun ZLibAccountDialog(
                         }
                         2 -> {
                             Text(
-                                "Configura el dominio mirror activo de Z-Library (por defecto singlelogin.rs):",
+                                "Utiliza solo un servidor HTTPS de confianza. Cambiarlo cerrará la sesión.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -769,17 +751,17 @@ fun ZLibAccountDialog(
                             OutlinedTextField(
                                 value = mirrorInput,
                                 onValueChange = { mirrorInput = it },
-                                label = { Text("URL del Mirror") },
+                                label = { Text("URL del servidor") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = { onUpdateMirror(mirrorInput.trim()) },
-                                enabled = mirrorInput.isNotBlank(),
+                                enabled = !busy && mirrorInput.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Actualizar Mirror")
+                                Text("Guardar servidor")
                             }
                         }
                     }
@@ -820,17 +802,11 @@ private fun resolveDownloadedBookFile(
         val safeAuthor = author.replace(Regex("[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\\s-]"), "").take(30).trim().lowercase()
         val ext = extension.lowercase()
 
-        for (dir in dirs) {
-            val direct = File(dir, "$safeTitle - $safeAuthor.$ext")
-            if (direct.exists() && direct.length() > 0) return direct
-
-            val match = dir.listFiles()?.firstOrNull { file ->
-                val name = file.name.lowercase()
-                (name.contains(safeTitle.take(15)) || name.contains(title.take(15).lowercase())) &&
-                (file.extension.equals(ext, ignoreCase = true) || file.extension in listOf("epub", "pdf", "mobi", "fb2"))
-            }
-            if (match != null && match.length() > 0) return match
-        }
+        if (safeTitle.isBlank() || safeAuthor.isBlank() || ext.isBlank()) return null
+        val expected = "$safeTitle - $safeAuthor.$ext"
+        return dirs.flatMap { it.listFiles().orEmpty().asList() }
+            .filter { it.name.equals(expected, true) && it.isFile && it.length() > 0 }
+            .singleOrNull()
     } catch (_: Exception) {}
 
     return null

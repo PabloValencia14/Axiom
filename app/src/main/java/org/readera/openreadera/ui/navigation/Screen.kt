@@ -5,7 +5,7 @@ sealed class Screen(val route: String) {
     object DocumentDetails : Screen("document_details/{bookId}") {
         fun createRoute(bookId: Long): String = "document_details/$bookId"
     }
-    object Reader : Screen("reader/{bookId}") {
+    object Reader : Screen("reader/{bookId}?page={page}") {
         fun createRoute(bookId: Long): String = "reader/$bookId"
     }
     object Settings : Screen("settings")

@@ -85,7 +85,8 @@ class ReaderViewModel(
     private val repository: BookRepository,
     private val preferences: ReaderPreferences,
     private val engineManager: EngineManager,
-    private val context: Context
+    private val context: Context,
+    private var requestedPage: Int = -1
 ) : ViewModel() {
 
     val allCollectionsWithCount: Flow<List<CollectionWithCount>> = repository.getCollectionsWithCount()
@@ -148,8 +149,9 @@ class ReaderViewModel(
     private var lastDrawingMutation: Job? = null
     private val redoStack = java.util.concurrent.ConcurrentLinkedDeque<DrawingStroke>()
     private var navigationDirection = 1
-    private val renderCache = ReaderRenderCache((Runtime.getRuntime().maxMemory() / 4)
-        .coerceIn(32L * 1024 * 1024, 128L * 1024 * 1024).toInt())
+    private val renderCache = ReaderRenderCache((Runtime.getRuntime().maxMemory() / 3)
+        .coerceIn(48L * 1024 * 1024, 256L * 1024 * 1024).toInt())
+    private var lastPdfRenderMs: Long? = null
 
     private val ttsSleepTimer = TtsSleepTimer(viewModelScope, ::stopTts)
     // Filled on the existing IO render path, never by Compose. Bitmap rounding is not page geometry.
@@ -187,13 +189,15 @@ class ReaderViewModel(
             if (pageTextJobs.containsKey(page)) continue
             val generation = _uiState.value.textLayoutGeneration
             val options = createRenderOptions(_uiState.value.settings).copy(
-                nightMode = false, oledMode = false, twilightMode = false)
+                nightMode = false, oledMode = false, twilightMode = false, consoleMode = false)
             _uiState.update { it.copy(pageText = it.pageText + (page to ReaderPageTextState())) }
             pageTextJobs[page] = viewModelScope.launch {
                 var native: PageTextLayout? = null
                 try {
+                    delay(180)
                     val extracted = withContext(Dispatchers.IO) {
-                        synchronized(docEngine) { docEngine.getPageTextLayout(page) }
+                        if (docEngine is AndroidPdfEngine) docEngine.getPageTextLayout(page)
+                        else synchronized(docEngine) { docEngine.getPageTextLayout(page) }
                     }
                     native = extracted
                     val layout = if (extracted.text.isNotBlank() && extracted.words.isNotEmpty()) extracted else {
@@ -244,7 +248,8 @@ class ReaderViewModel(
 
     private fun renderPageForOcr(
         page: Int, docEngine: DocumentEngine, options: RenderOptions, renderContext: kotlin.coroutines.CoroutineContext
-    ): Bitmap = synchronized(docEngine) {
+    ): Bitmap {
+        val render = {
                 renderContext.ensureActive()
                 val size = docEngine.getPageSize(page)
                 require(size.width.isFinite() && size.height.isFinite() && size.width > 0f && size.height > 0f)
@@ -262,6 +267,8 @@ class ReaderViewModel(
                     throw failure
                 }
         }
+        return if (docEngine is AndroidPdfEngine) render() else synchronized(docEngine, render)
+    }
 
     private fun invalidateRenderedPages() {
         activeRenderJob?.cancel()
@@ -412,7 +419,11 @@ class ReaderViewModel(
         }
         if (engine !is AndroidPdfEngine || nextQuality == pdfQualityZoom) return
         pdfQualityZoom = nextQuality
-        invalidateRenderedPages()
+        val visible = _uiState.value
+        val step = if (isDoublePageMode(visible.settings)) 2 else 1
+        for (page in visible.currentPage until minOf(visible.currentPage + step, visible.totalPages)) {
+            renderCache.removePage(page)
+        }
         renderCurrentPage()
     }
 
@@ -476,8 +487,7 @@ class ReaderViewModel(
     private fun applyThemeAndRerender() {
         val currentEngine = engine ?: return
         if (currentEngine is AndroidPdfEngine) {
-            invalidateRenderedPages()
-            renderCurrentPage()
+            return
         } else {
             applyOptionsAndRender(currentEngine)
         }
@@ -616,7 +626,9 @@ class ReaderViewModel(
                     val count = maxOf(1, activeEngine.getPageCount())
                     val outline = activeEngine.getOutline()
 
-                    val targetPage = if (activeEngine is AndroidPdfEngine) {
+                    val targetPage = if (requestedPage >= 0) {
+                        requestedPage.coerceIn(0, count - 1).also { requestedPage = -1 }
+                    } else if (activeEngine is AndroidPdfEngine) {
                         book.currentPage.coerceIn(0, count - 1)
                     } else if (book.totalPages > 1 && count > 1 && book.currentPage > 0) {
                         val ratio = (book.currentPage.toFloat() / (book.totalPages - 1)).coerceIn(0f, 1f)
@@ -900,6 +912,13 @@ class ReaderViewModel(
         _uiState.update { it.copy(readingAnchorPage = null) }
     }
 
+    private val progressQueue = kotlinx.coroutines.channels.Channel<suspend () -> Unit>(
+        kotlinx.coroutines.channels.Channel.CONFLATED
+    )
+    private val progressWriter = persistentScope.launch {
+        for (write in progressQueue) write()
+    }
+
     fun saveProgressNow(page: Int = _uiState.value.currentPage) {
         val total = _uiState.value.totalPages
         val book = _uiState.value.book
@@ -925,7 +944,7 @@ class ReaderViewModel(
             )
         }
 
-        persistentScope.launch {
+        progressQueue.trySend {
             awaitDrawingMutations()
             try {
                 repository.updateProgress(bookId, page, progress, effectiveTotal)
@@ -959,11 +978,12 @@ class ReaderViewModel(
             val options = createRenderOptions(settings)
             val cachedFirst = renderCache.get(targetPage)
             val cachedSecond = if (needsSecond) renderCache.get(targetPage + 1) else null
-            val previewFirst = cachedFirst ?: renderCache.get(targetPage, preview = true)
+            val skipPreview = currentEngine is AndroidPdfEngine && lastPdfRenderMs?.let { it < 80L } == true
+            val previewFirst = if (skipPreview) cachedFirst else cachedFirst ?: renderCache.get(targetPage, preview = true)
                 ?: renderSinglePageToBitmap(targetPage, currentEngine, options, isDouble, isPreview = true)
                     ?.also { renderCache.put(targetPage, it, preview = true) }
             val previewSecond = if (needsSecond) {
-                cachedSecond ?: renderCache.get(targetPage + 1, preview = true)
+                if (skipPreview) cachedSecond else cachedSecond ?: renderCache.get(targetPage + 1, preview = true)
                     ?: renderSinglePageToBitmap(targetPage + 1, currentEngine, options, isDouble, isPreview = true)
                         ?.also { renderCache.put(targetPage + 1, it, preview = true) }
             } else null
@@ -1000,26 +1020,28 @@ class ReaderViewModel(
         val isDouble = isDoublePageMode(state.settings)
         val step = if (isDouble) 2 else 1
         val pages = readerPrefetchPages(centerPage, state.totalPages, isDouble, navigationDirection)
-        renderCache.retainPages((pages + (centerPage until minOf(centerPage + step, state.totalPages))).toSet())
+        renderCache.retainPages(((centerPage - 6).coerceAtLeast(0)..(centerPage + 6).coerceAtMost(state.totalPages - 1)).toSet())
         val options = createRenderOptions(state.settings)
         // Publish on Main after cancellable IO; never let obsolete work repopulate the cache.
         prefetchJob = viewModelScope.launch {
-            // Only the next spread gets full resolution, and not while zoomed deeply.
-            if (pdfQualityZoom < 2f) {
-                val nextSpread = centerPage + navigationDirection * step
-                for (page in nextSpread until nextSpread + step) {
-                    if (page !in 0 until state.totalPages || renderCache.get(page) != null) continue
-                    ensureActive()
-                    val bitmap = renderSinglePageToBitmap(page, currentEngine, options, isDouble, isPrefetch = true)
-                    if (bitmap != null) renderCache.put(page, bitmap)
-                }
-            }
+            // First make every nearby page available quickly at preview resolution.
             for (page in pages) {
                 ensureActive()
                 if (renderCache.get(page) != null || renderCache.get(page, preview = true) != null) continue
                 val bitmap = renderSinglePageToBitmap(page, currentEngine, options, isDouble,
                     isPreview = true, isPrefetch = true)
                 if (bitmap != null) renderCache.put(page, bitmap, preview = true)
+            }
+            // Then sharpen the next spread and its reverse neighbour while budget remains.
+            if (pdfQualityZoom < 2f) {
+                for (offset in intArrayOf(step * navigationDirection, -step * navigationDirection)) {
+                    for (page in centerPage + offset until centerPage + offset + step) {
+                        if (page !in 0 until state.totalPages || renderCache.get(page) != null) continue
+                        ensureActive()
+                        val bitmap = renderSinglePageToBitmap(page, currentEngine, options, isDouble, isPrefetch = true)
+                        if (bitmap != null) renderCache.put(page, bitmap)
+                    }
+                }
             }
         }
     }
@@ -1034,8 +1056,9 @@ class ReaderViewModel(
     ): Bitmap? = withContext(Dispatchers.IO) {
         val renderContext = currentCoroutineContext()
         var allocated: Bitmap? = null
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         try {
-            synchronized(docEngine) {
+            val renderBlock = renderBlock@ {
                 renderContext.ensureActive()
                 val pageSize = docEngine.getPageSize(page)
                 require(pageSize.width.isFinite() && pageSize.height.isFinite() &&
@@ -1049,8 +1072,9 @@ class ReaderViewModel(
                     val pageSlotWidth = if (isDouble) (availableWidth / 2f) else availableWidth.toFloat()
                     val pageSlotHeight = if (viewportHeight > 0) viewportHeight.toFloat() else pageSlotWidth
                     val fitWidth = minOf(pageSlotWidth, pageSlotHeight / aspectRatio.coerceAtLeast(0.01f))
-                    val qualityWidth = ceil(fitWidth * 1.5f * pdfQualityZoom).toInt()
-                    qualityWidth.coerceIn(1, if (isDouble) 3200 else 4096)
+                    val maxWidth = if (isDouble) 1600 else 2400
+                    val qualityFactor = if (pdfQualityZoom > 1f) pdfQualityZoom.coerceAtMost(1.15f) else 1f
+                    ceil(fitWidth.coerceAtMost(maxWidth.toFloat()) * qualityFactor).toInt()
                 } else {
                     if (isDouble) 1600 else 2400
                 }
@@ -1065,18 +1089,28 @@ class ReaderViewModel(
                 // Android PdfRenderer rejects RGB_565, including its preview path.
                 val config = if (isPreview && docEngine !is AndroidPdfEngine) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
                 val bytes = bitmapWidth.toLong() * height * if (config == Bitmap.Config.RGB_565) 2 else 4
-                if (isPrefetch && !renderCache.canFit(page, bytes, isPreview)) return@synchronized null
+                if (isPrefetch && !renderCache.canFit(page, bytes, isPreview)) return@renderBlock null
                 val bitmap = Bitmap.createBitmap(bitmapWidth, height, config).apply {
                     density = if (isPreview) 160 else 480
                 }
                 allocated = bitmap
-                val success = docEngine.renderPage(page, bitmap, options)
+                val renderOptions = if (docEngine is AndroidPdfEngine) options.copy(
+                    zoom = pdfQualityZoom, nightMode = false, oledMode = false,
+                    twilightMode = false, consoleMode = false
+                ) else options
+                val success = docEngine.renderPage(page, bitmap, renderOptions)
                 renderContext.ensureActive()
                 if (success) bitmap else {
                     bitmap.recycle()
                     null
                 }
             }
+            val result = if (docEngine is AndroidPdfEngine) renderBlock() else synchronized(docEngine, renderBlock)
+            if (docEngine is AndroidPdfEngine && !isPreview) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                lastPdfRenderMs = lastPdfRenderMs?.let { (it * 3 + elapsed) / 4 } ?: elapsed
+            }
+            result
         } catch (cancelled: CancellationException) {
             allocated?.recycle()
             throw cancelled
@@ -1242,6 +1276,16 @@ class ReaderViewModel(
     }
 
 
+    fun saveComparisonInk(id: Long, stroke: DrawingStroke, erase: Boolean) {
+        if (id <= 0 || id == bookId) return
+        enqueueDrawingMutation {
+            if (erase) {
+                val saved = repository.getStrokesForPage(id, stroke.page).first().find { it.id == stroke.id }
+                if (saved != null) repository.deleteDrawingStroke(saved)
+            } else check(repository.addDrawingStroke(stroke.copy(bookId = id)) > 0)
+        }
+    }
+
     fun onStrokeFinished(stroke: DrawingStroke) {
         setActiveInkPage(stroke.page)
         val strokeWithBook = stroke.copy(bookId = bookId)
@@ -1366,10 +1410,11 @@ class ReaderViewModel(
             try {
                 val results = withContext(Dispatchers.IO) {
                     val searchContext = currentCoroutineContext()
-                    synchronized(currentEngine) {
+                    val search = {
                         searchContext.ensureActive()
                         currentEngine.search(normalizedQuery)
                     }
+                    if (currentEngine is AndroidPdfEngine) search() else synchronized(currentEngine, search)
                 }
                 if (generation == searchGeneration) {
                     _uiState.update { it.copy(searchResults = results) }
@@ -1464,17 +1509,25 @@ class ReaderViewModel(
         setReadingActive(false)
         ttsSleepTimer.cancel()
         saveProgressNow()
+        progressQueue.close()
         super.onCleared()
         activeRenderJob?.cancel()
         prefetchJob?.cancel()
         renderOptionsJob?.cancel()
         ttsStartJob?.cancel()
         invalidatePageText()
+        requestedTextPages = emptySet()
         if (ocrDelegate.isInitialized()) ocrDelegate.value.close()
         renderCache.clear()
+        pageAspectRatios.clear()
+        redoStack.clear()
+        // Drop the ViewModel's references without recycling: Compose may still be drawing a frame.
+        _uiState.update { it.copy(currentPageBitmap = null, secondPageBitmap = null, pageText = emptyMap()) }
         val closingEngine = engine
         engine = null
-        persistentScope.launch { closingEngine?.let { synchronized(it) { it.close() } } }
+        persistentScope.launch(Dispatchers.IO) {
+            closingEngine?.let { synchronized(it) { it.close() } }
+        }
         if (naturalTtsPlayerDelegate.isInitialized()) naturalTtsPlayer.release()
     }
 }

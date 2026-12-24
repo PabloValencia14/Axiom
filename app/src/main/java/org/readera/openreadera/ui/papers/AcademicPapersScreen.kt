@@ -101,7 +101,7 @@ fun AcademicPapersScreen(
                         OutlinedTextField(
                             value = state.searchQuery,
                             onValueChange = { viewModel.updateQuery(it) },
-                            placeholder = { Text("Buscar papers en arXiv (título, autor, tema, IA, cuántica)...") },
+                            placeholder = { Text("Buscar en arXiv") },
                             leadingIcon = {
                                 Icon(Icons.Default.School, contentDescription = "Buscar papers", tint = MaterialTheme.colorScheme.primary)
                             },
@@ -129,22 +129,6 @@ fun AcademicPapersScreen(
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.weight(1f)
                         )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        AssistChip(
-                            onClick = {},
-                            leadingIcon = {
-                                Icon(Icons.Default.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                            },
-                            label = {
-                                Text("arXiv Open Access", maxLines = 1)
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
                     }
                 }
 
@@ -155,21 +139,6 @@ fun AcademicPapersScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (isPhone) {
-                        item {
-                            AssistChip(
-                                onClick = {},
-                                leadingIcon = {
-                                    Icon(Icons.Default.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("arXiv OA", maxLines = 1) },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            )
-                        }
-                    }
                     val categories = listOf(
                         "Todos",
                         "Informática / CS",
@@ -211,7 +180,7 @@ fun AcademicPapersScreen(
                 ) {
                     Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Escribe un término para buscar papers académicos", style = MaterialTheme.typography.titleMedium)
+                    Text(state.searchMessage ?: "Busca artículos en arXiv por título, autor o tema", style = MaterialTheme.typography.titleMedium)
                 }
             } else {
                 LazyVerticalGrid(

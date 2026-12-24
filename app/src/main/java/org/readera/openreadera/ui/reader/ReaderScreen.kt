@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -41,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -109,6 +112,40 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
+private fun pdfThemeColorFilter(theme: ReaderColorTheme): ColorFilter? = when (theme) {
+    ReaderColorTheme.NIGHT -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
+    ReaderColorTheme.OLED -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                -0.85f, 0f, 0f, 0f, 240f,
+                0f, -0.85f, 0f, 0f, 240f,
+                0f, 0f, -0.85f, 0f, 240f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
+    ReaderColorTheme.SEPIA -> ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                0.393f, 0.769f, 0.189f, 0f, 0f,
+                0.349f, 0.686f, 0.168f, 0f, 0f,
+                0.272f, 0.534f, 0.131f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
+    ReaderColorTheme.DAY, ReaderColorTheme.SYSTEM -> null
+}
+
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
@@ -122,6 +159,18 @@ fun ReaderScreen(
     val allCollections by viewModel.allCollectionsWithCount.collectAsState(initial = emptyList())
     val currentCollections by viewModel.currentBookCollections.collectAsState(initial = emptyList())
     val context = LocalContext.current
+    var studyOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val studyWide = LocalConfiguration.current.screenWidthDp >= 840
+    val readingHistory = remember(state.book?.id) { mutableStateListOf<Int>() }
+    var historyIndex by remember(state.book?.id) { mutableIntStateOf(-1) }
+    LaunchedEffect(state.currentPage, state.book?.id) {
+        if (readingHistory.getOrNull(historyIndex) != state.currentPage) {
+            while (readingHistory.lastIndex > historyIndex) readingHistory.removeAt(readingHistory.lastIndex)
+            readingHistory.add(state.currentPage)
+            if (readingHistory.size > 100) readingHistory.removeAt(0)
+            historyIndex = readingHistory.lastIndex
+        }
+    }
     val activity = remember(context) { context.findActivity() }
     var isPresenting by remember { mutableStateOf(false) }
     var presentationControlsVisible by remember { mutableStateOf(false) }
@@ -266,9 +315,9 @@ fun ReaderScreen(
     LaunchedEffect(state.currentPage) {
         zoomScale = 1.0f
         panOffset = Offset.Zero
-        viewModel.setZoomScale(1.0f)
     }
     LaunchedEffect(zoomScale) {
+        if (zoomScale > 1.05f) delay(180L)
         viewModel.setZoomScale(zoomScale)
     }
 
@@ -350,28 +399,26 @@ fun ReaderScreen(
             val book = state.book ?: return@launch
             val exportToken = System.nanoTime()
             val tempDir = File(context.cacheDir, "pdf-images-$exportToken")
-            val zipFile = File(context.cacheDir, "pdf-images-$exportToken.zip")
             pdfSaving = true
             try {
-                val images = processor.pdfToImages(File(book.filePath), tempDir)
                 withContext(Dispatchers.IO) {
-                    ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
-                        images.forEach { image ->
+                    val destination = context.contentResolver.openOutputStream(uri)
+                        ?: error("No se pudo abrir el destino")
+                    ZipOutputStream(destination.buffered()).use { zip ->
+                        val job = coroutineContext[kotlinx.coroutines.Job]
+                        processor.pdfToImages(File(book.filePath), tempDir) { image ->
+                            if (job?.isActive == false) throw CancellationException()
                             zip.putNextEntry(ZipEntry(image.name))
                             image.inputStream().use { it.copyTo(zip) }
                             zip.closeEntry()
                         }
                     }
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
-                        zipFile.inputStream().use { it.copyTo(output) }
-                    } ?: error("No se pudo abrir el destino")
                 }
                 pdfToolStatus = "Imágenes exportadas correctamente"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { pdfToolError = error.message ?: "No se pudo exportar el PDF" }
             finally {
                 tempDir.deleteRecursively()
-                zipFile.delete()
                 pdfSaving = false
             }
         }
@@ -434,6 +481,7 @@ fun ReaderScreen(
     }
 
     val isOled = effectiveTheme == ReaderColorTheme.OLED || appThemeMode == AppThemeMode.OLED
+    val pdfColorFilter = remember(effectiveTheme) { pdfThemeColorFilter(effectiveTheme) }
     val effectiveViewMode = if (isWindowed || isPresenting) ReaderViewMode.PAGED else state.settings.viewMode
     val navigationIsStylus = remember { booleanArrayOf(false, false) }
     val writingScrollGuard = remember(state.writingMode) {
@@ -514,6 +562,7 @@ fun ReaderScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .padding(end = if (studyOpen && studyWide && !isPresenting) 380.dp else 0.dp)
             .background(backgroundColor)
             .onSizeChanged {
                 if (!isFixedDoc) {
@@ -651,11 +700,14 @@ fun ReaderScreen(
                 },
             contentAlignment = Alignment.Center
         ) {
+            val firstBitmap = state.currentPageBitmap
+            val secondBitmap = state.secondPageBitmap
             when {
-                state.isLoadingPage && state.currentPageBitmap == null -> {
+                state.isLoadingPage && firstBitmap == null -> {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
-                state.currentPageBitmap != null -> {
+                firstBitmap != null -> {
+                    val firstImageBitmap = remember(firstBitmap) { firstBitmap.asImageBitmap() }
                     when (effectiveViewMode) {
                         ReaderViewMode.VERTICAL_SCROLL -> {
                             Column(
@@ -670,10 +722,11 @@ fun ReaderScreen(
                                         .padding(horizontal = state.settings.marginHorizontalDp.dp)
                                 ) {
                                     Image(
-                                        bitmap = state.currentPageBitmap!!.asImageBitmap(),
+                                        bitmap = firstImageBitmap,
                                         contentDescription = "Página ${state.currentPage + 1}",
                                         contentScale = ContentScale.Fit,
                                         filterQuality = FilterQuality.High,
+                                        colorFilter = if (isPdf) pdfColorFilter else null,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     StylusInkingLayer(
@@ -711,10 +764,11 @@ fun ReaderScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
-                                        bitmap = state.currentPageBitmap!!.asImageBitmap(),
+                                        bitmap = firstImageBitmap,
                                         contentDescription = "Página ${state.currentPage + 1}",
                                         contentScale = ContentScale.Fit,
                                         filterQuality = FilterQuality.High,
+                                        colorFilter = if (isPdf) pdfColorFilter else null,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                     StylusInkingLayer(
@@ -753,12 +807,14 @@ fun ReaderScreen(
                                         .fillMaxHeight(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (state.secondPageBitmap != null) {
+                                    if (secondBitmap != null) {
+                                        val secondImageBitmap = remember(secondBitmap) { secondBitmap.asImageBitmap() }
                                         Image(
-                                            bitmap = state.secondPageBitmap!!.asImageBitmap(),
+                                            bitmap = secondImageBitmap,
                                             contentDescription = "Página ${state.currentPage + 2}",
                                             contentScale = ContentScale.Fit,
                                             filterQuality = FilterQuality.High,
+                                            colorFilter = if (isPdf) pdfColorFilter else null,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                         StylusInkingLayer(
@@ -789,10 +845,11 @@ fun ReaderScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
-                                    bitmap = state.currentPageBitmap!!.asImageBitmap(),
+                                    bitmap = firstImageBitmap,
                                     contentDescription = "Página ${state.currentPage + 1}",
                                     contentScale = ContentScale.Fit,
                                     filterQuality = FilterQuality.High,
+                                    colorFilter = if (isPdf) pdfColorFilter else null,
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 StylusInkingLayer(
@@ -882,6 +939,7 @@ fun ReaderScreen(
             } else {
                 val isCurrentPageBookmarked = state.bookmarks.any { it.page == state.currentPage }
                 ReaderTopBar(
+                    onStudy = { studyOpen = !studyOpen },
                     title = state.book?.title ?: "Documento",
                     author = state.book?.author ?: "Autor desconocido",
                     currentPage = state.currentPage,
@@ -1053,7 +1111,9 @@ fun ReaderScreen(
         }
 
         if (state.writingMode && !isPresenting) {
-            Box(
+            var barOffset by remember { mutableStateOf(Offset.Zero) }
+            var panelSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
@@ -1064,6 +1124,8 @@ fun ReaderScreen(
                         end = 12.dp
                     )
             ) {
+                val dx = ((constraints.maxWidth - panelSize.width) / 2).coerceAtLeast(0)
+                val dy = (constraints.maxHeight - panelSize.height).coerceAtLeast(0)
                 ReaderWritingPanel(
                     currentTool = state.currentDrawingTool,
                     currentColorHex = state.currentStrokeColorHex,
@@ -1080,6 +1142,15 @@ fun ReaderScreen(
                     onClose = { viewModel.setWritingMode(false) },
                     textStatus = activePageText?.status ?: "Preparando texto…",
                     modifier = Modifier.align(Alignment.TopCenter)
+                        .offset { androidx.compose.ui.unit.IntOffset(barOffset.x.toInt().coerceIn(-dx, dx), barOffset.y.toInt().coerceIn(0, dy)) }
+                        .onSizeChanged { panelSize = it }
+                        .pointerInput(dx, dy) {
+                            detectDragGesturesAfterLongPress { change, delta ->
+                                change.consume()
+                                barOffset = Offset((barOffset.x + delta.x).coerceIn(-dx.toFloat(), dx.toFloat()),
+                                    (barOffset.y + delta.y).coerceIn(0f, dy.toFloat()))
+                            }
+                        }
                 )
             }
         }
@@ -1267,6 +1338,32 @@ fun ReaderScreen(
                     }
                 )
             }
+        }
+    }
+
+    BackHandler(enabled = studyOpen) { studyOpen = false }
+    if (studyOpen && !isPresenting) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            ReaderStudyPanel(
+                currentBookId = state.book?.id ?: 0L,
+                openTab = onOpenReader,
+                saveInk = viewModel::saveComparisonInk,
+                currentPage = state.currentPage,
+                quotes = state.quotes,
+                history = readingHistory.toList(),
+                historyIndex = historyIndex,
+                onHistory = { index ->
+                    readingHistory.getOrNull(index)?.let { page ->
+                        historyIndex = index
+                        viewModel.goToPage(page)
+                    }
+                },
+                onNavigate = { viewModel.goToPage(it) },
+                onSaveNote = { viewModel.addQuote("", it, "#FFE082") },
+                onReferences = { studyOpen = false; showTocSheet = true },
+                onClose = { studyOpen = false },
+                modifier = if (studyWide) Modifier.width(380.dp).fillMaxHeight() else Modifier.fillMaxSize()
+            )
         }
     }
 

@@ -42,6 +42,7 @@ add_library(
     ${LIBMOBI_SOURCES}
 )
 target_compile_definitions(openreadera_jni PRIVATE USE_MINIZ USE_XMLWRITER)
+target_link_options(openreadera_jni PRIVATE "-Wl,-z,max-page-size=16384")
 
 
 find_library(log-lib log)

@@ -2,23 +2,25 @@ package org.readera.openreadera.zlib
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Environment
+import org.readera.openreadera.catalog.CatalogDownloader
+import org.readera.openreadera.catalog.CatalogRequestExecutor
+import org.readera.openreadera.catalog.CatalogUrlSecurity
+import org.readera.openreadera.core.io.TransferLimits
+import org.readera.openreadera.core.io.readBoundedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
-import org.readera.openreadera.OpenReadEraApplication
 import org.readera.openreadera.catalog.CatalogSource
-import org.readera.openreadera.data.scanner.StorageScanner
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
-class ZLibraryClient(private val context: Context) {
+class ZLibraryClient internal constructor(private val context: Context, http: OkHttpClient) {
+    constructor(context: Context) : this(context, OkHttpClient())
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("zlibrary_prefs", Context.MODE_PRIVATE)
@@ -49,6 +51,8 @@ class ZLibraryClient(private val context: Context) {
         }
     }
 
+    fun isValidMirror(value: String) = normalizeMirror(value) != null
+
     private fun normalizeMirror(value: String): String? {
         val candidate = value.trim().let {
             if (it.startsWith("https://", ignoreCase = true)) it
@@ -66,11 +70,21 @@ class ZLibraryClient(private val context: Context) {
         return url.newBuilder().encodedPath("/").build().toString().trimEnd('/')
     }
 
-    private val client = OkHttpClient.Builder()
-        .dns(org.readera.openreadera.catalog.BypassDns.instance)
+    private val client = http.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            val base = mirror.toHttpUrlOrNull()
+            val same = base != null && request.url.isHttps && request.url.host == base.host && request.url.port == base.port
+            if (same) chain.proceed(request)
+            else {
+                if (request.method != "GET" && request.method != "HEAD") throw java.io.IOException("Destino no permitido")
+                chain.proceed(request.newBuilder().removeHeader("Cookie").removeHeader("remix-userid")
+                    .removeHeader("remix-userkey").removeHeader("Authorization").build())
+            }
+        }
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -78,7 +92,11 @@ class ZLibraryClient(private val context: Context) {
     var mirror: String
         get() = normalizeMirror(prefs.getString("custom_mirror", null) ?: DEFAULT_MIRROR) ?: DEFAULT_MIRROR
         set(value) {
-            prefs.edit().putString("custom_mirror", normalizeMirror(value) ?: DEFAULT_MIRROR).apply()
+            val next = normalizeMirror(value) ?: return
+            if (next != mirror) {
+                logout()
+                prefs.edit().putString("custom_mirror", next).apply()
+            }
         }
 
     val isLoggedIn: Boolean
@@ -97,7 +115,9 @@ class ZLibraryClient(private val context: Context) {
     fun getSavedCookies(): String? = prefs.getString("saved_cookies", null)
 
     fun logout() {
-        prefs.edit().clear().putString("custom_mirror", DEFAULT_MIRROR).apply()
+        val origin = mirror
+        prefs.edit().clear().putString("custom_mirror", origin).apply()
+
     }
 
     /**
@@ -105,11 +125,7 @@ class ZLibraryClient(private val context: Context) {
      */
     suspend fun login(email: String, pass: String): Result<ZLibProfile> = withContext(Dispatchers.IO) {
         try {
-            val formBody = FormBody.Builder()
-                .add("email", email)
-                .add("password", pass)
-                .add("site_mode", "books")
-                .build()
+            val formBody = loginForm(email, pass)
 
             val request = Request.Builder()
                 .url("$mirror/eapi/user/login")
@@ -119,20 +135,12 @@ class ZLibraryClient(private val context: Context) {
                 .build()
 
             val response = client.newCall(request).execute()
-            val body = response.body?.string() ?: ""
-
-            if (body.isBlank()) {
-                return@withContext Result.failure(Exception("Respuesta vacía del servidor Z-Library"))
+            val body = response.use { it.body?.string() }.orEmpty()
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (!response.isSuccessful || json == null || (json.optInt("success", 0) != 1 && !json.optBoolean("success", false))) {
+                return@withContext Result.failure(IOException(loginFailureMessage(response.code, json)))
             }
-
-            val json = try {
-                JSONObject(body)
-            } catch (e: Exception) {
-                return@withContext Result.failure(Exception("Respuesta no válida del servidor Z-Library: $body"))
-            }
-
-            val success = json.optInt("success", 0) == 1 || json.optBoolean("success", false)
-            if (success) {
+            run {
                 val user = json.optJSONObject("user") ?: JSONObject()
                 val id = if (user.has("id")) user.get("id").toString() else (user.optString("remix_userid", ""))
                 val remixKey = user.optString("remix_userkey", "")
@@ -151,25 +159,27 @@ class ZLibraryClient(private val context: Context) {
                 if (remixKey.isNotBlank()) cookieJar["remix_userkey"] = remixKey
                 if (remixId.isNotBlank()) cookieJar["remix_userid"] = remixId
 
+                if (cookieJar["remix_userkey"].isNullOrBlank() || cookieJar["remix_userid"].isNullOrBlank())
+                    return@withContext Result.failure(Exception("El servidor no devolvió una sesión válida."))
                 val cookieStr = cookieJar.entries.joinToString("; ") { "${it.key}=${it.value}" }
                 prefs.edit().putString("saved_cookies", cookieStr).apply()
 
                 val profile = ZLibProfile(
-                    id = remixId.ifBlank { id },
+                    id = cookieJar.getValue("remix_userid"),
                     email = user.optString("email", email),
                     name = name,
-                    remixUserkey = remixKey,
+                    remixUserkey = cookieJar.getValue("remix_userkey"),
                     downloadsToday = dlToday,
                     downloadsLimit = dlLimit
                 )
                 saveProfile(profile)
                 Result.success(profile)
-            } else {
-                val errorMsg = json.optString("error", "Credenciales incorrectas en Z-Library")
-                Result.failure(Exception(errorMsg))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: java.io.InterruptedIOException) {
+            Result.failure(IOException("El servidor tardó demasiado en responder. Prueba de nuevo."))
+        } catch (_: Exception) {
+            Result.failure(IOException("No se pudo completar el acceso. Comprueba la conexión y el servidor."))
         }
     }
 
@@ -196,11 +206,14 @@ class ZLibraryClient(private val context: Context) {
             val resp = client.newCall(reqBuilder.build()).execute()
             val body = resp.body?.string() ?: ""
 
-            if (body.isNotBlank() && body.startsWith("{")) {
+            if (resp.isSuccessful && body.trimStart().startsWith("{")) {
                 val json = JSONObject(body)
                 val success = json.optInt("success", 0) == 1 || json.optBoolean("success", false)
                 if (success) {
-                    val user = json.optJSONObject("user") ?: JSONObject()
+                    val user = json.optJSONObject("user")
+                        ?: return@withContext Result.failure(Exception("El servidor no devolvió un perfil."))
+                    if (user.optString("id").isBlank() || (cleanId.isNotBlank() && user.optString("id") != cleanId))
+                        return@withContext Result.failure(Exception("El perfil no coincide con la sesión."))
                     val id = if (user.has("id")) user.get("id").toString() else cleanId
                     val name = user.optString("name", "Usuario Z-Lib")
                     val email = user.optString("email", "usuario_${cleanId.take(8)}@zlib")
@@ -225,22 +238,9 @@ class ZLibraryClient(private val context: Context) {
                     return@withContext Result.failure(Exception("Token rechazado por Z-Library: $error"))
                 }
             }
-        } catch (_: Exception) {
-            // If offline, still allow saving token locally
-        }
-
-        val cookieStr = "remix_userid=$cleanId; remix_userkey=$cleanKey"
-        prefs.edit().putString("saved_cookies", cookieStr).apply()
-        val profile = ZLibProfile(
-            id = cleanId.ifBlank { "token_user" },
-            email = "usuario_${cleanId.take(8)}@zlib",
-            name = "Usuario Z-Lib (${cleanId.take(8)})",
-            remixUserkey = cleanKey,
-            downloadsToday = 0,
-            downloadsLimit = 10
-        )
-        saveProfile(profile)
-        Result.success(profile)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { return@withContext Result.failure(java.io.IOException("No se pudo consultar el perfil.")) }
+        Result.failure(java.io.IOException("El servidor no ha confirmado la sesión."))
     }
 
     private fun saveProfile(profile: ZLibProfile) {
@@ -265,6 +265,7 @@ class ZLibraryClient(private val context: Context) {
         val results = mutableListOf<ZLibBook>()
         val cleanQuery = query.trim()
 
+        var failure: Exception? = null
         try {
             val formBuilder = FormBody.Builder()
             val url = if (cleanQuery.isBlank()) {
@@ -308,9 +309,13 @@ class ZLibraryClient(private val context: Context) {
             val resp = client.newCall(reqBuilder.build()).execute()
             val respBody = resp.body?.string() ?: ""
 
-            if (resp.isSuccessful && respBody.startsWith("{")) {
+            if (resp.code == 400 && respBody.contains("Access denied", true)) throw CatalogAccessDenied()
+            if (!resp.isSuccessful) throw org.readera.openreadera.catalog.CatalogHttpFailure(resp.code)
+            if (!respBody.trimStart().startsWith("{")) throw java.io.IOException("Respuesta no válida")
+            run {
                 val json = JSONObject(respBody)
-                if (json.optInt("success", 0) == 1 || json.optBoolean("success", false)) {
+                if (json.optInt("success", 0) != 1 && !json.optBoolean("success", false)) throw java.io.IOException("Consulta rechazada")
+                run {
                     val booksArray = json.optJSONArray("books")
                     if (booksArray != null) {
                         for (i in 0 until booksArray.length()) {
@@ -350,7 +355,7 @@ class ZLibraryClient(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            failure = e
         }
 
         // If eAPI returned results, return them
@@ -361,12 +366,11 @@ class ZLibraryClient(private val context: Context) {
         // Fallback: Try HTML scraper for custom mirrors
         try {
             results.addAll(scrapeHtmlSearch(cleanQuery, extension, language))
-        } catch (_: Exception) {}
-
-        // Fallback: Open catalog classics if empty
-        if (results.isEmpty() && cleanQuery.isNotBlank()) {
-            results.addAll(getFallbackBooks(cleanQuery))
+        } catch (error: Exception) {
+            if (error is CatalogAccessDenied || failure !is CatalogAccessDenied) throw error
+            throw failure
         }
+        if (results.isEmpty()) failure?.let { throw it }
 
         results
     }
@@ -402,7 +406,9 @@ class ZLibraryClient(private val context: Context) {
             getRemixUserKey()?.let { requestBuilder.header("remix-userkey", it) }
 
             val response = client.newCall(requestBuilder.build()).execute()
-            val html = response.body?.string() ?: ""
+            val html = response.use { it.body?.string() }.orEmpty()
+            if (response.code in listOf(401, 403) || html.contains("Checking your browser", true)) throw CatalogAccessDenied()
+            if (!response.isSuccessful) throw org.readera.openreadera.catalog.CatalogHttpFailure(response.code)
 
             val items = html.split(Regex("<div[^>]*class=\"[^\"]*resItemBox"))
             for (i in 1 until items.size) {
@@ -452,7 +458,7 @@ class ZLibraryClient(private val context: Context) {
                     )
                 )
             }
-        } catch (_: Exception) {}
+        } catch (error: Exception) { throw error }
         return list
     }
 
@@ -464,13 +470,6 @@ class ZLibraryClient(private val context: Context) {
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
-            val downloadDir = StorageScanner.getAppBooksDirectory()
-
-            val safeTitle = book.title.replace(Regex("[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\\s-]"), "").take(40).trim()
-            val safeAuthor = book.author.replace(Regex("[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\\s-]"), "").take(30).trim()
-            val ext = book.extension.lowercase().ifBlank { "epub" }
-            val targetFile = File(downloadDir, "$safeTitle - $safeAuthor.$ext")
-
             // Determine download URL
             var directUrl = book.downloadUrl
             var hash = book.hash
@@ -524,205 +523,95 @@ class ZLibraryClient(private val context: Context) {
                 }
             }
 
-            // Build request to download file
-            val reqBuilder = Request.Builder()
-                .url(directUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "*/*")
-
-            if (!userId.isNullOrBlank()) reqBuilder.header("remix-userid", userId)
-            if (!userKey.isNullOrBlank()) reqBuilder.header("remix-userkey", userKey)
-            val cookieVal = buildString {
-                getSavedCookies()?.let { append("$it; ") }
-                if (!userId.isNullOrBlank()) append("remix_userid=$userId; ")
-                if (!userKey.isNullOrBlank()) append("remix_userkey=$userKey; ")
-            }.trim().trimEnd(';')
-            if (cookieVal.isNotEmpty()) {
-                reqBuilder.header("Cookie", cookieVal)
-            }
-
-            val response = client.newCall(reqBuilder.build()).execute()
-            val contentType = response.body?.contentType()?.toString() ?: ""
-
-            // Check for error responses
-            if (!response.isSuccessful || contentType.contains("application/json") || contentType.contains("text/html")) {
-                val errorBody = response.body?.string() ?: ""
-                val errorJson = try { JSONObject(errorBody) } catch (_: Exception) { null }
-                val serverMsg = errorJson?.optString("error", "") ?: ""
-
-                if (serverMsg.contains("login", ignoreCase = true) || serverMsg.contains("credentials", ignoreCase = true) || response.code in listOf(401, 403)) {
-                    return@withContext Result.failure(
-                        Exception("Z-Library requiere autenticación: Tu cuenta o token no son válidos o han expirado. Por favor, abre el icono de Cuenta e inicia sesión con tus credenciales de singlelogin.rs.")
-                    )
-                }
-                if (serverMsg.contains("limit", ignoreCase = true)) {
-                    return@withContext Result.failure(
-                        Exception("Has alcanzado tu límite diario de descargas en Z-Library. Vuelve a intentarlo mañana o descarga copias públicas desde Ebookelo / Anna's Archive.")
-                    )
-                }
-                if (serverMsg.isNotBlank()) {
-                    return@withContext Result.failure(
-                        Exception("Error de Z-Library: $serverMsg")
-                    )
-                }
-                return@withContext Result.failure(
-                    Exception("Error del servidor Z-Library (HTTP ${response.code}) al descargar '${book.title}'.")
-                )
-            }
-
-            val body = response.body ?: return@withContext Result.failure(Exception("Respuesta sin contenido"))
-            val contentLength = body.contentLength()
-            val inputStream = body.byteStream()
-            val outputStream = FileOutputStream(targetFile)
-
-            val buffer = ByteArray(8192)
-            var bytesRead: Int
-            var totalBytesRead = 0L
-
-            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                outputStream.write(buffer, 0, bytesRead)
-                totalBytesRead += bytesRead
-                if (contentLength > 0) {
-                    val progress = (totalBytesRead.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
-                    onProgress(progress)
-                }
-            }
-
-            outputStream.flush()
-            outputStream.close()
-            inputStream.close()
-
-            onProgress(1f)
-
-            // Index file in Room database via StorageScanner
-            val scannedBook = StorageScanner.scanSingleFile(context, targetFile)
-
-            // Save cover if available
-            if (scannedBook != null && !book.coverUrl.isNullOrBlank()) {
-                try {
-                    val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
-                    val coverFileName = if (!scannedBook.sha1.isNullOrBlank()) "cover_${scannedBook.sha1}.jpg" else "cover_${scannedBook.id}.jpg"
-                    val coverFile = File(coversDir, coverFileName)
-
-                    val coverReq = Request.Builder()
-                        .url(book.coverUrl)
-                        .header("User-Agent", USER_AGENT)
-                        .build()
-
-                    val coverResp = client.newCall(coverReq).execute()
-                    if (coverResp.isSuccessful && coverResp.body != null) {
-                        coverResp.body!!.byteStream().use { input ->
-                            FileOutputStream(coverFile).use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-                        if (coverFile.exists() && coverFile.length() > 0) {
-                            val app = context.applicationContext as? OpenReadEraApplication
-                            val updated = scannedBook.copy(
-                                coverPath = coverFile.absolutePath,
-                                title = if (scannedBook.title == "Desconocido" || scannedBook.title.isBlank()) book.title else scannedBook.title,
-                                author = if (scannedBook.author == "Desconocido" || scannedBook.author.isBlank()) book.author else scannedBook.author
-                            )
-                            app?.repository?.updateBook(updated)
-                        }
+            val origin = CatalogUrlSecurity.checkedUrl(mirror)
+            val executor = CatalogRequestExecutor(client)
+            CatalogDownloader(context, client).downloadUsing(book.copy(downloadUrl = directUrl), onProgress) { request ->
+                val headers = request.newBuilder().header("User-Agent", USER_AGENT)
+                if (request.url.host == origin.host && request.url.port == origin.port) {
+                    if (!userId.isNullOrBlank()) headers.header("remix-userid", userId)
+                    if (!userKey.isNullOrBlank()) headers.header("remix-userkey", userKey)
+                    val cookies = getSavedCookies().orEmpty().ifBlank {
+                        if (userId != null && userKey != null) "remix_userid=$userId; remix_userkey=$userKey" else ""
                     }
-                } catch (_: Exception) {}
-            }
-
-            try {
-                val syncManager = org.readera.openreadera.sync.GoogleDriveSyncManager(context)
-                if (syncManager.isDriveConnected() && syncManager.isAutoSyncEnabled) {
-                    syncManager.triggerImmediateBackgroundSync()
+                    if (cookies.isNotBlank()) headers.header("Cookie", cookies)
                 }
-            } catch (_: Exception) {}
-
-            Result.success(targetFile)
+                resolveZLibraryFile(headers.build(), executor::execute)
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+}
 
-    fun getFallbackBooks(query: String = ""): List<ZLibBook> {
-        val classics = listOf(
-            ZLibBook(
-                id = "zlib_quijote",
-                title = "Don Quijote de la Mancha",
-                author = "Miguel de Cervantes Saavedra",
-                publisher = "Real Academia Española",
-                year = "1605",
-                language = "Spanish",
-                extension = "EPUB",
-                filesize = "1.8 MB",
-                rating = "5.0",
-                coverUrl = "https://covers.openlibrary.org/b/id/8231856-L.jpg",
-                downloadUrl = "https://www.gutenberg.org/ebooks/2000.epub.images",
-                description = "El ingenioso hidalgo don Quijote de la Mancha narra las aventuras de un hidalgo pobre que de tanto leer novelas de caballería acaba enloqueciendo."
-            ),
-            ZLibBook(
-                id = "zlib_metamorfosis",
-                title = "La metamorfosis",
-                author = "Franz Kafka",
-                publisher = "Kurt Wolff Verlag",
-                year = "1915",
-                language = "Spanish",
-                extension = "EPUB",
-                filesize = "640 KB",
-                rating = "4.8",
-                coverUrl = "https://covers.openlibrary.org/b/id/8282346-L.jpg",
-                downloadUrl = "https://www.gutenberg.org/ebooks/5700.epub.images",
-                description = "Al despertar Gregorio Samsa una mañana, tras un sueño intranquilo, se encontró sobre su cama convertido en un monstruoso insecto."
-            ),
-            ZLibBook(
-                id = "zlib_orgullo",
-                title = "Orgullo y prejuicio",
-                author = "Jane Austen",
-                publisher = "T. Egerton",
-                year = "1813",
-                language = "Spanish",
-                extension = "EPUB",
-                filesize = "1.2 MB",
-                rating = "4.9",
-                coverUrl = "https://covers.openlibrary.org/b/id/8225261-L.jpg",
-                downloadUrl = "https://www.gutenberg.org/ebooks/1342.epub.images",
-                description = "Es una verdad mundialmente reconocida que un hombre soltero, poseedor de una gran fortuna, necesita una esposa."
-            ),
-            ZLibBook(
-                id = "zlib_becquer",
-                title = "Rimas y Leyendas",
-                author = "Gustavo Adolfo Bécquer",
-                publisher = "Biblioteca Clásica",
-                year = "1871",
-                language = "Spanish",
-                extension = "EPUB",
-                filesize = "1.1 MB",
-                rating = "4.9",
-                coverUrl = "https://covers.openlibrary.org/b/id/8235114-L.jpg",
-                downloadUrl = "https://www.gutenberg.org/ebooks/30359.epub.images",
-                description = "Obra cumbre del romanticismo español que reúne las delicadas rimas y leyendas fantásticas de Gustavo Adolfo Bécquer."
-            ),
-            ZLibBook(
-                id = "zlib_divina",
-                title = "La Divina Comedia",
-                author = "Dante Alighieri",
-                publisher = "Foligno",
-                year = "1320",
-                language = "Spanish",
-                extension = "EPUB",
-                filesize = "1.5 MB",
-                rating = "4.9",
-                coverUrl = "https://covers.openlibrary.org/b/id/8231991-L.jpg",
-                downloadUrl = "https://www.gutenberg.org/ebooks/19840.epub.images",
-                description = "A mitad del camino de la vida, en una selva oscura me encontraba porque mi ruta había extraviado."
-            )
-        )
+internal class CatalogAccessDenied : java.io.IOException("Acceso denegado")
 
-        return if (query.isBlank()) {
-            classics
-        } else {
-            classics.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                it.author.contains(query, ignoreCase = true)
-            }
-        }
+internal fun loginForm(email: String, password: String): FormBody = FormBody.Builder()
+    .add("email", email.trim())
+    .add("password", password)
+    .build()
+
+internal fun loginFailureMessage(status: Int, json: JSONObject?): String {
+    val reason = listOf("error", "message", "error_description").joinToString(" ") {
+        json?.optString(it).orEmpty().lowercase()
     }
+    return when {
+        status == 429 || "too many" in reason || "rate limit" in reason ->
+            "Demasiados intentos. Espera antes de volver a iniciar sesión."
+        "captcha" in reason || "verification" in reason || "2fa" in reason || "two-factor" in reason ->
+            "Z-Library exige una verificación adicional. Si tienes un token válido, usa la pestaña Token."
+        "access denied" in reason || status == 403 ->
+            "El servidor ha denegado el acceso a la API. Comprueba el servidor configurado."
+        "incorrect email or password" in reason || "invalid credentials" in reason ||
+            "wrong password" in reason || "incorrect password" in reason || status == 401 ->
+            "Z-Library no acepta el correo o la contraseña. Revisa ambos campos y el servidor seleccionado."
+        "invalid email" in reason -> "Z-Library no reconoce el formato del correo."
+        "blocked" in reason || "suspended" in reason -> "Z-Library indica que el acceso está bloqueado."
+        status == 400 -> "Z-Library ha rechazado la solicitud (400). Comprueba el servidor o usa un token válido."
+        status in 200..299 -> "El servidor no ha confirmado el inicio de sesión."
+        else -> "No se pudo iniciar sesión. El servidor respondió con HTTP $status."
+    }
+}
+
+/** The file endpoint can answer with the bytes or with a temporary download URL. */
+internal fun resolveZLibraryFile(initial: Request, execute: (Request) -> Response): Response {
+    var request = initial
+    repeat(3) {
+        val response = execute(request)
+        try {
+            val type = response.body?.contentType()?.subtype.orEmpty()
+            val json = type.contains("json", true) || response.peekBody(64).string().trimStart().startsWith("{")
+            if (!json && response.isSuccessful && !type.contains("html", true)) return response
+            val data = if (json) {
+                val body = checkNotNull(response.body)
+                val text = body.byteStream().readBoundedText(TransferLimits.CATALOG_PAGE, body.contentLength())
+                runCatching { JSONObject(text) }.getOrNull()
+            } else null
+            val apiError = (data?.opt("error") as? String).orEmpty()
+            val reason = apiError.ifBlank { data?.optString("message").orEmpty() }
+            val failed = data?.has("success") == true && !data.optBoolean("success") && data.optInt("success") != 1
+            if (response.code == 429 || reason.contains("limit", true)) throw IOException("Z-Library indica que se ha alcanzado el límite de descargas.")
+            if (response.code in listOf(401, 403) || reason.contains("login", true) || reason.contains("credentials", true))
+                throw IOException("Z-Library requiere volver a iniciar sesión.")
+            if (!response.isSuccessful) throw IOException("Z-Library rechazó la descarga (HTTP ${response.code}).")
+            if (failed || apiError.isNotBlank() && apiError != "0")
+                throw IOException("Z-Library no ha autorizado la descarga de esta edición.")
+            if (!json) throw IOException("Z-Library devolvió una página web en lugar del libro.")
+            val location = listOf(data?.optJSONObject("file"), data)
+                .mapNotNull { it?.opt("downloadLink") as? String }.firstOrNull { it.isNotBlank() }
+                ?: throw IOException("Z-Library respondió sin un archivo ni un enlace de descarga.")
+            val from = response.request.url
+            val next = CatalogUrlSecurity.resolveRedirect(from, location.trim())
+            if (next == from) throw IOException("Z-Library devolvió un enlace circular.")
+            request = if (next.host == from.host && next.port == from.port) {
+                response.request.newBuilder().url(next).build()
+            } else {
+                Request.Builder().url(next).header("User-Agent", ZLibraryClient.USER_AGENT).build()
+            }
+        } catch (error: Throwable) {
+            response.close()
+            throw error
+        }
+        response.close()
+    }
+    throw IOException("Z-Library devolvió demasiados enlaces consecutivos.")
 }

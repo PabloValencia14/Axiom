@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.reader.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,12 +28,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.roundToInt
 import org.readera.openreadera.data.model.ReaderColorTheme
 import org.readera.openreadera.ui.theme.NightBackground
 import org.readera.openreadera.ui.theme.OledBackground
 import org.readera.openreadera.ui.theme.SepiaBackground
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun ReaderBottomBar(
     currentPage: Int,
     totalPages: Int,
@@ -110,10 +117,35 @@ fun ReaderBottomBar(
 
                 var isDragging by remember { mutableStateOf(false) }
                 var dragValue by remember { mutableFloatStateOf(currentPage.toFloat()) }
+                var lastDispatchedPage by remember { mutableIntStateOf(currentPage) }
+
+                val dragPage by remember(totalPages) {
+                    derivedStateOf { dragValue.roundToInt().coerceIn(0, maxOf(0, totalPages - 1)) }
+                }
+
+                LaunchedEffect(isDragging) {
+                    if (isDragging) {
+                        snapshotFlow { dragPage }
+                            .distinctUntilChanged()
+                            .conflate()
+                            .collect { targetPage ->
+                                if (targetPage != lastDispatchedPage) {
+                                    delay(40)
+                                    val latestPage = dragValue.roundToInt()
+                                        .coerceIn(0, maxOf(0, totalPages - 1))
+                                    if (latestPage != lastDispatchedPage) {
+                                        lastDispatchedPage = latestPage
+                                        onPageChange(latestPage)
+                                    }
+                                }
+                            }
+                    }
+                }
 
                 LaunchedEffect(currentPage) {
                     if (!isDragging) {
                         dragValue = currentPage.toFloat()
+                        lastDispatchedPage = currentPage
                     }
                 }
 
@@ -121,7 +153,7 @@ fun ReaderBottomBar(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val displayPage = if (isDragging) dragValue.toInt() else currentPage
+                    val displayPage = if (isDragging) dragValue.roundToInt() else currentPage
                     val percent = if (totalPages > 0) ((displayPage + 1).toFloat() / totalPages * 100).toInt() else 0
                     val timeText = if (estimatedMinutesRemaining > 0) " • ~$estimatedMinutesRemaining min restantes" else ""
 
@@ -173,12 +205,53 @@ fun ReaderBottomBar(
                             dragValue = it
                         },
                         onValueChangeFinished = {
+                            val finalPage = dragValue.roundToInt().coerceIn(0, maxOf(0, totalPages - 1))
                             isDragging = false
-                            onPageChange(dragValue.toInt())
+                            if (finalPage != lastDispatchedPage) {
+                                lastDispatchedPage = finalPage
+                                onPageChange(finalPage)
+                            }
                         },
                         valueRange = 0f..maxOf(1, totalPages - 1).toFloat(),
-                        steps = if (totalPages > 2) (totalPages - 2).coerceAtMost(100) else 0,
-                        modifier = Modifier.fillMaxWidth()
+                        steps = 0,
+                        modifier = Modifier.fillMaxWidth(),
+                        track = { sliderState ->
+                            val dotCount = (totalPages - 2).coerceIn(0, 100)
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SliderDefaults.Track(sliderState = sliderState)
+                                if (dotCount > 0) {
+                                    val activeColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
+                                    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    Canvas(Modifier.matchParentSize()) {
+                                        val range = sliderState.valueRange
+                                        val progress = if (range.endInclusive > range.start) {
+                                            ((sliderState.value - range.start) / (range.endInclusive - range.start))
+                                                .coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                        val radius = 1.5.dp.toPx()
+                                        val edgeInset = 6.dp.toPx()
+                                        val trackWidth = (size.width - edgeInset * 2f).coerceAtLeast(0f)
+                                        val thumbX = size.width * progress
+                                        val thumbGap = 10.dp.toPx()
+                                        for (index in 1..dotCount) {
+                                            val fraction = index.toFloat() / (dotCount + 1)
+                                            val x = edgeInset + trackWidth * fraction
+                                            if (kotlin.math.abs(x - thumbX) < thumbGap) continue
+                                            drawCircle(
+                                                color = if (fraction <= progress) activeColor else inactiveColor,
+                                                radius = radius,
+                                                center = Offset(x, size.height / 2f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     )
                 }
 

@@ -141,6 +141,7 @@ class PdfDocumentEditor(context: Context) {
         if (normalizedQuery.isEmpty() || maxResults <= 0) return emptyList()
         return try {
             load(input).use { document ->
+                document.ignoreDisplayRotationForText()
                 val stripper = PDFTextStripper()
                 val results = ArrayList<PdfDocumentSearchResult>(maxResults)
                 for (pageIndex in 0 until document.numberOfPages) {
@@ -190,6 +191,7 @@ class PdfDocumentEditor(context: Context) {
     suspend fun extractPageText(input: File, pageIndex: Int): String = withContext(Dispatchers.IO) {
         load(input).use { document ->
             requirePageIndex(pageIndex, document.numberOfPages)
+            document.getPage(pageIndex).rotation = 0
             PDFTextStripper().apply { startPage = pageIndex + 1; endPage = pageIndex + 1 }.getText(document)
         }
     }
@@ -197,6 +199,7 @@ class PdfDocumentEditor(context: Context) {
     suspend fun extractDocumentText(input: File, maxChars: Int): String = withContext(Dispatchers.IO) {
         require(maxChars >= 0) { "maxChars must not be negative" }
         load(input).use { document ->
+            document.ignoreDisplayRotationForText()
             val result = StringBuilder(minOf(maxChars, 8_192))
             for (pageIndex in 0 until document.numberOfPages) {
                 if (result.length >= maxChars) break
@@ -234,6 +237,7 @@ class PdfDocumentEditor(context: Context) {
             "PDF text export must run off the main thread"
         }
         load(input).use { document ->
+            document.ignoreDisplayRotationForText()
             val stripper = PDFTextStripper()
             for (pageIndex in 0 until document.numberOfPages) {
                 if (pageIndex > 0) writer.write("\n\n")
@@ -375,3 +379,9 @@ class PdfDocumentEditor(context: Context) {
     }
 }
     
+
+// Only called on private, read-only loads. PDFBox otherwise interprets a display
+// quarter-turn as a line break between successive glyphs in the content stream.
+private fun PDDocument.ignoreDisplayRotationForText() {
+    for (page in pages) if (page.rotation != 0) page.rotation = 0
+}

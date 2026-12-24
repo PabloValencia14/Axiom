@@ -1,7 +1,7 @@
 package org.readera.openreadera.engine
 
-import android.graphics.*
 import android.graphics.text.LineBreaker
+import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint

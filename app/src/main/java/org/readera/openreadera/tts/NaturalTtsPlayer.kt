@@ -56,9 +56,7 @@ class NaturalTtsPlayer(
         speechRate = if (rate.isFinite()) rate.coerceIn(0.5f, 2.0f) else 1.0f
         systemTts?.setSpeechRate(speechRate)
         mediaPlayer?.let { player ->
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                runCatching { player.playbackParams = player.playbackParams.setSpeed(speechRate) }
-            }
+            runCatching { player.playbackParams = player.playbackParams.setSpeed(speechRate) }
         }
         if (usingSystemTts && !isPaused) playSystemTts(sentences.getOrNull(currentIndex).orEmpty())
     }
@@ -194,9 +192,7 @@ class NaturalTtsPlayer(
                 )
                 setDataSource(file.absolutePath)
                 prepare()
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    playbackParams = playbackParams.setSpeed(speechRate)
-                }
+                playbackParams = playbackParams.setSpeed(speechRate)
                 setOnCompletionListener {
                     if (!isPaused) {
                         currentIndex++

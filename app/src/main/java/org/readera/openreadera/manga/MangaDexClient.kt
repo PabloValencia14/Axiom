@@ -249,7 +249,7 @@ object MangaDexClient {
                             if (!imgResp.isSuccessful) throw Exception("Error al descargar página (HTTP ${imgResp.code})")
                             val body = imgResp.body ?: throw Exception("Página sin contenido")
                             val ext = fileName.substringAfterLast('.', "jpg")
-                            zos.putNextEntry(ZipEntry(String.format("%04d.%s", p + 1, ext)))
+                            zos.putNextEntry(ZipEntry(String.format(java.util.Locale.ROOT, "%04d.%s", p + 1, ext)))
                             body.byteStream().use { input ->
                                 var count: Int
                                 while (input.read(buffer).also { count = it } != -1) zos.write(buffer, 0, count)

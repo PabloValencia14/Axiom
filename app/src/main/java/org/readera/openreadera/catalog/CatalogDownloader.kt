@@ -31,6 +31,12 @@ class CatalogDownloader(
     suspend fun download(
         book: CatalogBook,
         onProgress: (Float) -> Unit
+    ): Result<File> = downloadUsing(book, onProgress, requestExecutor::execute)
+
+    internal suspend fun downloadUsing(
+        book: CatalogBook,
+        onProgress: (Float) -> Unit,
+        openFile: (Request) -> okhttp3.Response
     ): Result<File> = withContext(Dispatchers.IO) {
         val url = book.downloadUrl
         if (url.isNullOrBlank()) {
@@ -61,7 +67,7 @@ class CatalogDownloader(
             val req = reqBuilder.build()
 
             var totalBytes = 0L
-            requestExecutor.execute(req).use { resp ->
+            openFile(req).use { resp ->
                 if (!resp.isSuccessful || resp.body == null) {
                     tempFile.delete()
                     return@withContext Result.failure(
@@ -303,86 +309,8 @@ class CatalogDownloader(
         return null
     }
 
-    suspend fun downloadFallbackByTitle(
-        book: CatalogBook,
-        onProgress: (Float) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
-        // 1. First attempt: LibGen (fast CDN stream for both Spanish and international books)
-        try {
-            val langPref = if (book.language.contains("espanol", true) || book.language.contains("español", true) || book.language.isBlank()) "Spanish" else "English"
-            val resolved = LibGenResolver.searchAndResolveDownload(
-                client = client,
-                title = book.title,
-                preferredExtension = book.extension,
-                preferredLanguage = langPref
-            )
-            if (resolved != null && resolved.url.isNotBlank()) {
-                val fallbackBook = book.copy(downloadUrl = resolved.url, extension = resolved.extension)
-                val res = download(fallbackBook, onProgress)
-                if (res.isSuccess) return@withContext res
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // 2. Second attempt: Internet Archive Open Access
-        try {
-            val cleanTitle = book.title.replace(Regex("[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\\s]"), " ").trim()
-            val encoded = java.net.URLEncoder.encode("title:($cleanTitle) AND mediatype:(texts)", "UTF-8")
-            val iaUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier,title,format&output=json&rows=5"
-            val req = Request.Builder()
-                .url(iaUrl)
-                .header("User-Agent", "Axiom/2.0")
-                .build()
-            val body = requestExecutor.execute(req).use { resp ->
-                if (resp.isSuccessful) resp.body?.string() ?: "" else ""
-            }
-            if (body.startsWith("{")) {
-                val json = org.json.JSONObject(body)
-                val docs = json.optJSONObject("response")?.optJSONArray("docs")
-                if (docs != null && docs.length() > 0) {
-                    for (i in 0 until docs.length()) {
-                        val doc = docs.getJSONObject(i)
-                        val id = doc.optString("identifier", "")
-                        if (id.isNotBlank()) {
-                            val directEpub = "https://archive.org/download/$id/$id.epub"
-                            val fallbackBook = book.copy(downloadUrl = directEpub, extension = "EPUB")
-                            val dlRes = download(fallbackBook, onProgress)
-                            if (dlRes.isSuccess) return@withContext dlRes
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // 3. Third attempt: Project Gutenberg (Gutendex)
-        try {
-            val query = java.net.URLEncoder.encode(book.title, "UTF-8")
-            val gutenUrl = "https://gutendex.com/books/?search=$query"
-            val req = Request.Builder().url(CatalogUrlSecurity.checkedUrl(gutenUrl)).build()
-            val body = requestExecutor.execute(req).use { resp ->
-                if (resp.isSuccessful) resp.body?.string() ?: "" else ""
-            }
-            if (body.startsWith("{")) {
-                val json = org.json.JSONObject(body)
-                val results = json.optJSONArray("results")
-                if (results != null && results.length() > 0) {
-                    val formats = results.getJSONObject(0).optJSONObject("formats")
-                    val epub = formats?.optString("application/epub+zip")
-                    if (!epub.isNullOrBlank()) {
-                        val fallbackBook = book.copy(downloadUrl = epub, extension = "EPUB")
-                        val gutenRes = download(fallbackBook, onProgress)
-                        if (gutenRes.isSuccess) return@withContext gutenRes
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-
-        Result.failure(Exception("No se encontró una copia descargable en repositorios abiertos para '${book.title}'."))
-    }
 }
+
 internal fun importDownloadedFile(source: File, title: String, author: String, extension: String): File {
     val directory = StorageScanner.getAppBooksDirectory().apply { mkdirs() }
     val safeTitle = title.replace(Regex("[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\\s-]"), "").take(40).trim().ifBlank { "Libro" }
@@ -408,3 +336,5 @@ internal fun reserveCatalogDestination(directory: File, safeTitle: String, safeA
         index++
     }
 }
+
+internal class CatalogHttpFailure(val status: Int) : java.io.IOException("HTTP $status")

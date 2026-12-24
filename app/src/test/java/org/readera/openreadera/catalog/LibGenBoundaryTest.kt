@@ -62,7 +62,7 @@ class LibGenBoundaryTest {
         }).build()
         val api = libgen(client)
         assertThrows(UnknownHostException::class.java) { api.intermediateDownloadUrl("https://library.lol/ads.php") }
-        assertTrue(api.search("ordinary book").isEmpty())
+        assertThrows(UnknownHostException::class.java) { runBlocking { api.search("ordinary book") } }
         assertEquals(4, lookups)
         assertEquals(0, connections)
     }
@@ -89,5 +89,26 @@ class LibGenBoundaryTest {
                 .body("x".repeat(4 * 1024 * 1024 + 1).toResponseBody("text/html".toMediaType())).build()
         }.build()
         assertThrows(IllegalArgumentException::class.java) { libgen(client).intermediateDownloadUrl("https://library.lol/ads.php") }
+    }
+
+    @Test fun currentTableUsesRelativeLinksAndNineColumns() {
+        val hash = "0123456789abcdef0123456789abcdef"
+        val html = """<table><tr><td><b><a>Emma</a></b><span>Fiction</span></td><td>Jane Austen</td>
+          <td></td><td>1815</td><td>English</td><td>400</td><td>1 MB</td><td>epub</td>
+          <td><a href="/get.php?md5=$hash">Libgen</a></td></tr></table>"""
+        val book = parseLibGenTable(org.jsoup.Jsoup.parse(html, "https://libgen.li/")).single()
+        assertEquals("Emma", book.title)
+        assertEquals("EPUB", book.extension)
+        assertEquals("https://libgen.li/get.php?md5=$hash", book.downloadUrl)
+    }
+
+    @Test fun fictionUsesEditionTitleInsteadOfSeries() {
+        val hash = "0123456789abcdef0123456789abcdef"
+        val html = """<table><tr><td><b>Parts Edition</b><a href="edition.php?id=1">Persuasion <i></i></a></td>
+          <td>Jane Austen</td><td></td><td>2017</td><td>English</td><td>0</td><td>2 MB</td><td>epub</td>
+          <td><a href="/ads.php?md5=$hash">1</a></td></tr></table>"""
+        val book = parseLibGenTable(org.jsoup.Jsoup.parse(html, "https://libgen.li/")).single()
+        assertEquals("Persuasion", book.title)
+        assertEquals("https://libgen.li/ads.php?md5=$hash", book.downloadUrl)
     }
 }

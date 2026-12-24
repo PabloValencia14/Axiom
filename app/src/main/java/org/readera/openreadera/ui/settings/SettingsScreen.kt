@@ -75,7 +75,7 @@ fun SettingsScreen(
     val dynamicColor by preferences?.dynamicColor?.collectAsState() ?: remember { mutableStateOf(false) }
     val libraryCompactMode by preferences?.libraryCompactMode?.collectAsState() ?: remember { mutableStateOf(false) }
     val readerSettings by preferences?.settings?.collectAsState() ?: remember { mutableStateOf(ReaderSettings()) }
-    val ttsSpeechRate by preferences?.ttsSpeechRate?.collectAsState() ?: remember { mutableStateOf(1.0f) }
+    val ttsSpeechRate by preferences?.ttsSpeechRate?.collectAsState() ?: remember { androidx.compose.runtime.mutableFloatStateOf(1.0f) }
     val useNeuralTtsOnline by preferences?.useNeuralTtsOnline?.collectAsState() ?: remember { mutableStateOf(false) }
 
     // Toggle states
