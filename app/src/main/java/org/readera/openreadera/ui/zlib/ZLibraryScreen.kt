@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.zlib
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Environment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +48,7 @@ fun ZLibraryScreen(
     onOpenBook: (String) -> Unit,
     viewModel: ZLibraryViewModel = viewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val configuration = LocalConfiguration.current

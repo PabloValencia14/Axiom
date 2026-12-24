@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.stats
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -31,7 +32,7 @@ fun ReadingStatsScreen(
     val context = LocalContext.current
     val statsManager = remember { ReadingStatsManager(context) }
     val application = context.applicationContext as org.readera.openreadera.OpenReadEraApplication
-    val completed by application.repository.getHaveRead().collectAsState(initial = emptyList())
+    val completed by application.repository.getHaveRead().collectAsStateWithLifecycle(initialValue = emptyList())
     val stats = statsManager.getStatsSummary()
 
 

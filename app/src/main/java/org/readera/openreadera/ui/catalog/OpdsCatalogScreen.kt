@@ -1,5 +1,6 @@
 package org.readera.openreadera.ui.catalog
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -60,7 +61,7 @@ fun OpdsCatalogScreen(
     onOpenBook: (String) -> Unit,
     viewModel: OpdsCatalogViewModel = viewModel()
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
 
