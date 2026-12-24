@@ -233,9 +233,31 @@ fun ReaderScreen(
         }
     }
 
-    DisposableEffect(state.settings.volumeKeysTurnPages) {
+    DisposableEffect(viewModel) {
+        ReaderEventBus.activeReader = viewModel
+        onDispose {
+            if (ReaderEventBus.activeReader === viewModel) {
+                ReaderEventBus.activeReader = null
+                ReaderEventBus.volumeKeysTurnPages = false
+                activity?.window?.let { window ->
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(viewModel, state.settings.volumeKeysTurnPages) {
         ReaderEventBus.volumeKeysTurnPages = state.settings.volumeKeysTurnPages
-        onDispose { ReaderEventBus.volumeKeysTurnPages = false }
+    }
+
+    LaunchedEffect(viewModel, activity, state.settings.brightness) {
+        activity?.window?.let { window ->
+            window.attributes = window.attributes.apply {
+                screenBrightness = state.settings.brightness.takeIf { it >= 0f }?.coerceIn(0.01f, 1f)
+                    ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+        }
     }
 
     DisposableEffect(viewModel) {
@@ -487,7 +509,7 @@ fun ReaderScreen(
     }
 
     val isOled = effectiveTheme == ReaderColorTheme.OLED || appThemeMode == AppThemeMode.OLED
-    val isComic = state.book?.format.equals("CBZ", ignoreCase = true)
+    val isComic = state.book?.format?.contains("CBZ", ignoreCase = true) == true
     val invertComic = isComic && state.settings.invertImagesInDark &&
         (effectiveTheme == ReaderColorTheme.NIGHT || effectiveTheme == ReaderColorTheme.OLED)
     val pageColorFilter = remember(effectiveTheme, isPdf, invertComic) {

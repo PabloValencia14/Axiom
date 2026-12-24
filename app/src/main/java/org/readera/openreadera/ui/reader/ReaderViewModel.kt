@@ -779,6 +779,7 @@ class ReaderViewModel(
     private fun observeHardwareEvents() {
         viewModelScope.launch {
             ReaderEventBus.events.collect { event ->
+                if (ReaderEventBus.activeReader.let { it != null && it !== this@ReaderViewModel }) return@collect
                 if (event.isStylus && _uiState.value.writingMode) return@collect
                 when (event.event) {
                     ReaderHardwareEvent.PAGE_NEXT -> nextPage()

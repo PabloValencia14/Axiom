@@ -23,6 +23,9 @@ object ReaderEventBus {
         _events.tryEmit(ReaderHardwareInput(event, isStylus))
     }
 
+    /** Reader on screen; others may stay alive in the back stack and must ignore events. */
+    @Volatile var activeReader: Any? = null
+
     /** True only while a reader is visible and the user enabled volume-key navigation. */
     @Volatile var volumeKeysTurnPages = false
 
