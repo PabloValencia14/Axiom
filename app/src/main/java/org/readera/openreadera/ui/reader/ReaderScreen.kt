@@ -680,7 +680,7 @@ fun ReaderScreen(
                         }
                     }
             }
-            .pointerInput(viewportSize, movementLocked, effectiveViewMode) {
+            .pointerInput(viewportSize, movementLocked, effectiveViewMode, effectiveTopBarHeight, isFixedDoc) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     if (movementLocked) {
@@ -737,7 +737,8 @@ fun ReaderScreen(
                                         pageDragOffset = 0f
                                         val oldScale = zoomScale
                                         val newScale = (oldScale * zoom).coerceIn(1.0f, ZoomTileGeometry.MAX_ZOOM)
-                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        val centroid = event.calculateCentroid(useCurrent = false)
+                                        val topInset = if (isFixedDoc) effectiveTopBarHeight.toFloat() else 0f
                                         val (nextPanX, nextPanY) = ZoomTileGeometry.computePinchPan(
                                             viewportWidth = viewportSize.width.toFloat(),
                                             viewportHeight = viewportSize.height.toFloat(),
@@ -746,7 +747,7 @@ fun ReaderScreen(
                                             oldPanX = panOffset.x,
                                             oldPanY = panOffset.y,
                                             centroidX = if (centroid.isSpecified) centroid.x else viewportSize.width / 2f,
-                                            centroidY = if (centroid.isSpecified) centroid.y else viewportSize.height / 2f,
+                                            centroidY = if (centroid.isSpecified) centroid.y - topInset else viewportSize.height / 2f,
                                             panDeltaX = pan.x,
                                             panDeltaY = pan.y
                                         )
