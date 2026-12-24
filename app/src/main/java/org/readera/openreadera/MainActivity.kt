@@ -188,17 +188,27 @@ class MainActivity : ComponentActivity() {
                     Log.e(TAG, "Cannot import document (${uri.scheme})")
                     return@launch
                 }
-                val sha1 = computeSha1(file)
+                val importedDirPath = java.io.File(filesDir, "imported").canonicalPath + java.io.File.separator
+                val sha1 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { computeSha1(file) }
                 val existingByPath = app.repository.getBookByPath(file.absolutePath)
                 val existingByContent = if (existingByPath == null) {
-                    app.repository.getAllBooksList().firstOrNull { existing ->
-                        existing.sha1.equals(sha1, ignoreCase = true) && java.io.File(existing.filePath).exists()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        app.repository.getAllBooksList().firstOrNull { existing ->
+                            if (!existing.sha1.equals(sha1, ignoreCase = true)) return@firstOrNull false
+                            val existingFile = java.io.File(existing.filePath)
+                            existingFile.exists() &&
+                                existingFile.length() == file.length() &&
+                                computeSha1(existingFile).equals(sha1, ignoreCase = true)
+                        }
                     }
                 } else {
                     null
                 }
                 val existing = existingByPath ?: existingByContent
-                if (existingByContent != null && file.absolutePath != existingByContent.filePath) {
+                if (existingByContent != null &&
+                    file.absolutePath != existingByContent.filePath &&
+                    file.canonicalPath.startsWith(importedDirPath)
+                ) {
                     file.delete()
                 }
                 val book = Book(
