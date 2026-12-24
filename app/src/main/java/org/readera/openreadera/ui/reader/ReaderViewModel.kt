@@ -276,6 +276,7 @@ class ReaderViewModel(
         renderCache.clear()
     }
     private val statsManager by lazy { ReadingStatsManager(context) }
+    private val countedPagesThisSession = mutableSetOf<Int>()
     private val readingSession = org.readera.openreadera.data.stats.ReadingSession(
         android.os.SystemClock::elapsedRealtime,
         { elapsed, pages -> statsManager.recordReadingTime(elapsed, pages) }
@@ -321,8 +322,9 @@ class ReaderViewModel(
 
     private fun calculateEstimatedTimeRemaining(currentPage: Int, totalPages: Int): Int {
         val remainingPages = maxOf(0, totalPages - currentPage - 1)
-        val remainingWords = remainingPages * 250
-        return maxOf(1, remainingWords / 220)
+        if (remainingPages == 0) return 0
+        val secondsPerPage = statsManager.getSecondsPerPage()
+        return maxOf(1, kotlin.math.ceil((remainingPages * secondsPerPage) / 60f).toInt())
     }
 
     fun toggleBionicReading() {
@@ -828,7 +830,9 @@ class ReaderViewModel(
             navigationDirection = if (validPage > currentState.currentPage) 1 else -1
         }
 
-        readingSession.flush(pages = 1)
+        val isSequentialAdvance = validPage in (currentState.currentPage + 1)..(currentState.currentPage + 2)
+        val pagesReadIncrement = if (isSequentialAdvance && countedPagesThisSession.add(validPage)) 1 else 0
+        readingSession.flush(pages = pagesReadIncrement)
         val remainingMin = calculateEstimatedTimeRemaining(validPage, total)
 
         // Set or keep reading anchor point ("Punto de lectura original") for visual checkpoint
