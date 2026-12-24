@@ -285,6 +285,8 @@ class ReaderViewModel(
         }
     }
     private val statsManager by lazy { ReadingStatsManager(context) }
+    private val countedPagesThisSession = mutableSetOf<Int>()
+    private var lastPageEnteredAtMs: Long = android.os.SystemClock.elapsedRealtime()
     private val driveSyncManager by lazy { org.readera.openreadera.sync.GoogleDriveSyncManager(context) }
     private val readingSession = org.readera.openreadera.data.stats.ReadingSession(
         android.os.SystemClock::elapsedRealtime,
@@ -318,6 +320,7 @@ class ReaderViewModel(
 
     fun setReadingActive(active: Boolean) {
         if (active) {
+            lastPageEnteredAtMs = android.os.SystemClock.elapsedRealtime()
             readingSession.resume()
             if (readingClockJob?.isActive != true) readingClockJob = viewModelScope.launch {
                 while (true) { delay(30_000); readingSession.flush() }
@@ -331,8 +334,9 @@ class ReaderViewModel(
 
     private fun calculateEstimatedTimeRemaining(currentPage: Int, totalPages: Int): Int {
         val remainingPages = maxOf(0, totalPages - currentPage - 1)
-        val remainingWords = remainingPages * 250
-        return maxOf(1, remainingWords / 220)
+        if (remainingPages == 0) return 0
+        val secondsPerPage = statsManager.getSecondsPerPage()
+        return maxOf(1, kotlin.math.ceil((remainingPages * secondsPerPage) / 60f).toInt())
     }
 
     fun toggleBionicReading() {
@@ -905,7 +909,17 @@ class ReaderViewModel(
             navigationDirection = if (validPage > currentState.currentPage) 1 else -1
         }
 
-        readingSession.flush(pages = 1)
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val dwellMs = nowMs - lastPageEnteredAtMs
+        lastPageEnteredAtMs = nowMs
+        val maxStep = if (isDoublePageMode(currentState.settings)) 2 else 1
+        val delta = validPage - currentState.currentPage
+        val pagesReadIncrement = if (dwellMs >= 2_000L && delta in 1..maxStep) {
+            ((currentState.currentPage + 1)..validPage).count { countedPagesThisSession.add(it) }
+        } else {
+            0
+        }
+        readingSession.flush(pages = pagesReadIncrement)
         val remainingMin = calculateEstimatedTimeRemaining(validPage, total)
 
         // Set or keep reading anchor point ("Punto de lectura original") for visual checkpoint
