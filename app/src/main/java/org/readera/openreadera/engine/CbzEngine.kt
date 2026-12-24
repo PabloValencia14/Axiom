@@ -45,25 +45,12 @@ class CbzEngine : DocumentEngine {
                 }
             }
 
-            // Natural sort: page_1.jpg, page_2.jpg, page_10.jpg
-            imageEntries.sortWith { a, b ->
-                extractNumberOrName(a.name).compareTo(extractNumberOrName(b.name))
-            }
+            imageEntries.sortWith(compareBy(NaturalOrder) { it.name })
 
             imageEntries.isNotEmpty()
         } catch (e: Exception) {
             Log.e(TAG, "Error opening CBZ archive: $path", e)
             false
-        }
-    }
-
-    private fun extractNumberOrName(name: String): String {
-        val numMatch = Regex("""(\d+)""").find(name.substringAfterLast('/'))
-        return if (numMatch != null) {
-            val num = numMatch.groupValues[1].padStart(8, '0')
-            name.substringBefore(numMatch.groupValues[1]) + num
-        } else {
-            name
         }
     }
 

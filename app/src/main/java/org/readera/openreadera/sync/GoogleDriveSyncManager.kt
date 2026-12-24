@@ -892,20 +892,7 @@ class GoogleDriveSyncManager(
                 content.toRequestBody("application/json".toMediaType()))
             .build()
 
-        val req = Request.Builder()
-            .url(
-                if (existingId == null) {
-                    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
-                } else {
-                    "https://www.googleapis.com/upload/drive/v3/files/$existingId?uploadType=multipart"
-                }
-            )
-            .header("Authorization", "Bearer $token")
-            .header("Content-Type", "multipart/related; boundary=$boundary")
-            .post(multipartBody)
-            .build()
-
-        execute(req).use { response ->
+        execute(stateUploadRequest(token, existingId, multipartBody)).use { response ->
             if (!response.isSuccessful) {
                 val detail = response.body?.string().orEmpty()
                 throw IllegalStateException("Error de Drive (${response.code}): $detail")
@@ -922,68 +909,49 @@ class GoogleDriveSyncManager(
             return@withContext cachedId
         }
 
-        try {
-            // 1. Search if folder already exists in Drive
-            val searchUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
-                .addQueryParameter(
-                    "q",
-                    "mimeType='application/vnd.google-apps.folder' and name='${escapeDriveQuery(folderName)}' and trashed=false"
-                )
-                .addQueryParameter("fields", "files(id,name)")
-                .build()
+        // 1. Search if folder already exists in Drive
+        val searchUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
+            .addQueryParameter(
+                "q",
+                "mimeType='application/vnd.google-apps.folder' and name='${escapeDriveQuery(folderName)}' and trashed=false"
+            )
+            .addQueryParameter("fields", "files(id,name)")
+            .build()
 
-            val searchReq = Request.Builder()
-                .url(searchUrl)
-                .header("Authorization", "Bearer $token")
-                .get()
-                .build()
+        val searchReq = Request.Builder()
+            .url(searchUrl)
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
 
-            execute(searchReq).use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
-                    val json = JSONObject(body)
-                    val files = json.optJSONArray("files")
-                    if (files != null && files.length() > 0) {
-                        val folderId = files.getJSONObject(0).getString("id")
-                        setTargetFolderId(folderId)
-                        return@withContext folderId
-                    }
-                }
+        execute(searchReq).use { resp ->
+            check(resp.isSuccessful) { "No se pudo buscar la carpeta de Drive (${resp.code})" }
+            val files = JSONObject(resp.body?.string().orEmpty()).optJSONArray("files")
+            if (files != null && files.length() > 0) {
+                val folderId = files.getJSONObject(0).getString("id")
+                setTargetFolderId(folderId)
+                return@withContext folderId
             }
-
-            // 2. Folder does not exist, create it
-            val createJson = JSONObject().apply {
-                put("name", folderName)
-                put("mimeType", "application/vnd.google-apps.folder")
-            }
-
-            val createReq = Request.Builder()
-                .url("https://www.googleapis.com/drive/v3/files")
-                .header("Authorization", "Bearer $token")
-                .header("Content-Type", "application/json; charset=UTF-8")
-                .post(createJson.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-
-            execute(createReq).use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
-                    val json = JSONObject(body)
-                    val folderId = json.getString("id")
-                    setTargetFolderId(folderId)
-                    return@withContext folderId
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
 
-        // Fallback to Drive root if custom folder could not be created/found
-        "root"
+        // 2. Folder does not exist, create it
+        val createJson = JSONObject().apply {
+            put("name", folderName)
+            put("mimeType", "application/vnd.google-apps.folder")
+        }
+
+        val createReq = Request.Builder()
+            .url("https://www.googleapis.com/drive/v3/files")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json; charset=UTF-8")
+            .post(createJson.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        execute(createReq).use { resp ->
+            check(resp.isSuccessful) { "No se pudo crear la carpeta de Drive (${resp.code})" }
+            JSONObject(resp.body?.string().orEmpty()).getString("id").also(::setTargetFolderId)
+        }
     }
-
-
 
     private fun escapeDriveQuery(value: String): String =
         value.replace("\\", "\\\\").replace("'", "\\'")
@@ -1004,3 +972,14 @@ internal fun selectSnapshotName(names: List<String>, primary: String): String? {
         else -> null
     }
 }
+
+/** Drive v3 creates files with POST and replaces an existing file's content with PATCH. */
+internal fun stateUploadRequest(token: String, existingId: String?, body: MultipartBody): Request =
+    Request.Builder()
+        .url("https://www.googleapis.com/upload/drive/v3/files".toHttpUrl().newBuilder().apply {
+            existingId?.let(::addPathSegment)
+            addQueryParameter("uploadType", "multipart")
+        }.build())
+        .header("Authorization", "Bearer $token")
+        .method(if (existingId == null) "POST" else "PATCH", body)
+        .build()
