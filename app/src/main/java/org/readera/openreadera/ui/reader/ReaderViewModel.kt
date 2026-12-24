@@ -144,6 +144,7 @@ class ReaderViewModel(
     private var activeRenderJob: Job? = null
     private var prefetchJob: Job? = null
     private var zoomTileJob: Job? = null
+    private var progressDebounceJob: Job? = null
     private var renderOptionsJob: Job? = null
     private var searchJob: Job? = null
     private var ttsStartJob: Job? = null
@@ -1021,8 +1022,7 @@ class ReaderViewModel(
             )
         }
 
-        progressQueue.trySend {
-            if (!immediate) delay(300L)
+        val writeAction: suspend () -> Unit = {
             awaitDrawingMutations()
             try {
                 repository.updateProgress(bookId, page, progress, effectiveTotal)
@@ -1032,6 +1032,15 @@ class ReaderViewModel(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error saving reading progress for book $bookId", e)
+            }
+        }
+        progressDebounceJob?.cancel()
+        if (immediate) {
+            progressQueue.trySend(writeAction)
+        } else {
+            progressDebounceJob = viewModelScope.launch {
+                delay(300L)
+                progressQueue.trySend(writeAction)
             }
         }
     }
