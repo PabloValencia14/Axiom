@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.readera.openreadera.data.importer.LibraryFolders
 import org.readera.openreadera.data.model.Book
 import org.readera.openreadera.data.model.BookCollectionCrossRef
 import org.readera.openreadera.data.model.BookStatus
@@ -51,6 +52,7 @@ class StorageScanner(
         }
     }
 
+    val libraryFolders = LibraryFolders(context)
     private val coverExtractor = CoverExtractor(context, repository)
     private val categoryClassifier = DocumentCategoryClassifier(context)
     private val scanPrefs = context.getSharedPreferences("storage_scanner_prefs", Context.MODE_PRIVATE)
@@ -151,6 +153,17 @@ class StorageScanner(
                     val bookId = repository.insertBook(book)
                     booksByPath[book.filePath] = book.copy(id = bookId)
                 }
+            }
+
+            val knownFiles = booksByPath.values.filter { it.isTrash || File(it.filePath).exists() }
+                .mapTo(HashSet()) { File(it.filePath).name to it.fileSize }
+            val missingBooks = booksByPath.values.filter { !it.isTrash && !File(it.filePath).exists() }
+                .associateBy { File(it.filePath).name to it.fileSize }.toMutableMap()
+            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { name, file ->
+                val missing = missingBooks.remove(name to file.length())
+                if (missing != null) booksByPath.remove(missing.filePath)
+                val book = indexImportedFile(file, missing)
+                booksByPath[book.filePath] = book
             }
 
             // One pass also repairs covers of books outside the traversed roots.
@@ -428,6 +441,13 @@ class StorageScanner(
         }
         val savedBook = repository.getBookByIdSync(bookId) ?: book.copy(id = bookId)
         classifyBook(savedBook)
+    }
+
+    /** Relinks [missing], a library entry whose file is gone, so its progress and notes are kept. */
+    internal suspend fun indexImportedFile(file: File, missing: Book?): Book {
+        if (missing == null) return indexedBook(file).let { it.copy(id = repository.insertBook(it)) }
+        repository.updateFilePath(missing.id, file.absolutePath)
+        return missing.copy(filePath = file.absolutePath)
     }
 
     private fun indexedBook(file: File) = Book(

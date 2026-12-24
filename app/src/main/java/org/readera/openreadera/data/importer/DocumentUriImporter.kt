@@ -36,7 +36,6 @@ object DocumentUriImporter {
         // Keep imports with the same display name separate. A content URI's
         // display name is not a stable identity (Chrome and cloud providers
         // commonly reuse names such as "document.pdf").
-        val target = nextAvailableTarget(directory, name)
         val temporary = File(directory, ".${name}.${System.nanoTime()}.tmp")
 
         return try {
@@ -45,10 +44,14 @@ object DocumentUriImporter {
             } ?: return null
 
             if (!temporary.isFile || temporary.length() == 0L) return null
-            if (!temporary.renameTo(target)) {
-                throw IOException("Cannot finalize imported document: ${target.name}")
+            // Concurrent imports must not pick the same free name: renameTo overwrites.
+            synchronized(this) {
+                val target = nextAvailableTarget(directory, name)
+                if (!temporary.renameTo(target)) {
+                    throw IOException("Cannot finalize imported document: ${target.name}")
+                }
+                target
             }
-            target
         } finally {
             if (temporary.exists()) temporary.delete()
         }

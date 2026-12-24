@@ -45,6 +45,27 @@ class DocumentUriImporterTest {
         } finally { secret.delete(); root.deleteRecursively() }
     }
 
+    @Test fun concurrentImportsWithTheSameNameKeepBothDocuments() {
+        val context = RuntimeEnvironment.getApplication()
+        val barrier = java.util.concurrent.CyclicBarrier(2)
+        val uris = listOf("uno", "dos").map { content ->
+            Uri.parse("content://concurrent.documents/$content/mismo.txt").also { uri ->
+                org.robolectric.Shadows.shadowOf(context.contentResolver).registerInputStreamSupplier(uri) {
+                    barrier.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    content.byteInputStream()
+                }
+            }
+        }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val files = uris.map { uri ->
+                pool.submit<File?> { DocumentUriImporter.importContentUri(context, uri) }
+            }.map { it.get()!! }
+            assertEquals(listOf("uno", "dos"), files.map { it.readText() })
+            files.forEach { it.delete() }
+        } finally { pool.shutdownNow() }
+    }
+
     @Test fun advertisedOversizeNeverOpensProviderAndActualOversizeCleansPartial() {
         val context = RuntimeEnvironment.getApplication()
         val fixture = Files.createTempFile("provider-", ".pdf").toFile()

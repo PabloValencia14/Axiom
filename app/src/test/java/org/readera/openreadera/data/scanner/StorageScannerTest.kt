@@ -133,6 +133,22 @@ class StorageScannerTest {
     }
 
     @Test
+    fun importedFileRelinksItsMissingBookAndKeepsProgress() = runBlocking {
+        val id = repository.insertBook(Book(title = "Restaurado", filePath = File(root, "viejo/libro.txt").absolutePath,
+            format = "Texto", fileSize = 5, currentPage = 7))
+        repository.addBookmark(Bookmark(bookId = id, page = 7, title = "Nota"))
+        val imported = File(internalRoot, "libro.txt").apply { writeText("texto") }
+
+        scanner.indexImportedFile(imported, repository.getBookByIdSync(id))
+
+        val book = repository.getAllBooksList().single()
+        assertEquals(id, book.id)
+        assertEquals(imported.absolutePath, book.filePath)
+        assertEquals(7, book.currentPage)
+        assertEquals("Nota", repository.getBookmarksForBook(id).first().single().title)
+    }
+
+    @Test
     fun coverlessAttemptsSurviveScannerRecreationAndChangedFilesInvalidateThem() = runBlocking {
         val file = File(root, "coverless.txt").apply { writeText("Original content") }
         scanner.scanStorage()

@@ -26,6 +26,7 @@ import org.readera.openreadera.data.importer.DocumentUriImporter
 import org.readera.openreadera.data.model.Book
 import org.readera.openreadera.data.model.BookStatus
 import org.readera.openreadera.engine.DocumentFormat
+import org.readera.openreadera.ui.library.components.LibraryAccessDialog
 import org.readera.openreadera.ui.navigation.AppNavHost
 import org.readera.openreadera.ui.theme.OpenReadEraTheme
 
@@ -38,6 +39,16 @@ class MainActivity : ComponentActivity() {
     private val openBookEvents = Channel<Long>(Channel.BUFFERED)
     private val openBookEventFlow = openBookEvents.receiveAsFlow()
     private val windowedMode = MutableStateFlow(false)
+
+    private val showLibraryAccess = MutableStateFlow(false)
+
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val app = applicationContext as OpenReadEraApplication
+            app.storageScanner.libraryFolders.add(uri)
+            lifecycleScope.launch { app.storageScanner.scanStorage() }
+        }
+    }
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -70,18 +81,26 @@ class MainActivity : ComponentActivity() {
                         windowedMode = windowedMode,
                         resumeLastBook = intent?.action == Intent.ACTION_MAIN
                     )
+                    val askAccess by showLibraryAccess.collectAsState()
+                    if (askAccess) LibraryAccessDialog(
+                        onChooseFolder = { showLibraryAccess.value = false; folderPicker.launch(null) },
+                        onAllFiles = { showLibraryAccess.value = false; requestAllFilesAccess() },
+                        onDismiss = { showLibraryAccess.value = false }
+                    )
                 }
             }
         }
 
-        checkAndRequestStoragePermissions(skipPrompt = initialUri?.scheme.equals("content", ignoreCase = true))
+        val libraryFolders = app.storageScanner.libraryFolders
+        showLibraryAccess.value = savedInstanceState == null && initialUri == null &&
+            !hasStoragePermission() && libraryFolders.uris.isEmpty()
         initialUri?.let(::handleIncomingUri)
     }
 
     override fun onResume() {
         super.onResume()
-        if (hasStoragePermission()) {
-            val app = applicationContext as OpenReadEraApplication
+        val app = applicationContext as OpenReadEraApplication
+        if (hasStoragePermission() || app.storageScanner.libraryFolders.uris.isNotEmpty()) {
             lifecycleScope.launch {
                 app.storageScanner.scanStorage(force = false)
             }
@@ -114,8 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         org.readera.openreadera.ui.reader.ReaderEventBus.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
 
-    private fun checkAndRequestStoragePermissions(skipPrompt: Boolean = false) {
-        if (skipPrompt && !hasStoragePermission()) return
+    private fun requestAllFilesAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
                 try {

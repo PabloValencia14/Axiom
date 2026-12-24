@@ -1,4 +1,7 @@
 package org.readera.openreadera.ui.settings
+import org.readera.openreadera.OpenReadEraApplication
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -473,6 +476,14 @@ private fun ScanFilesDialog(
     onTriggerScan: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            (context.applicationContext as OpenReadEraApplication).storageScanner.libraryFolders.add(uri)
+            onTriggerScan()
+            onDismiss()
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Examinar archivos", fontWeight = FontWeight.Bold) },
@@ -497,6 +508,18 @@ private fun ScanFilesDialog(
                 ) {
                     Text("COMENZAR BÚSQUEDA")
                 }
+                OutlinedButton(
+                    onClick = { folderPicker.launch(null) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("AÑADIR UNA CARPETA")
+                }
+                Text(
+                    "Los libros de la carpeta se copian a la app. No necesita acceso a todos los archivos.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         },
         confirmButton = {
