@@ -222,7 +222,7 @@ dependencies {
 
     // Networking & OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jsoup:jsoup:1.18.3")
+    implementation("org.jsoup:jsoup:1.24.1")
 
     // Google Play Services Auth (OAuth 2.0 / Google Sign-In)
     implementation("com.google.android.gms:play-services-auth:21.2.0")
