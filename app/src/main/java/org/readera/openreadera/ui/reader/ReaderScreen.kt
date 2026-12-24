@@ -195,7 +195,7 @@ fun ReaderScreen(
         viewModel.setPresentationMode(false)
     }
 
-    DisposableEffect(state.isControlsVisible, isWindowed, isPresenting) {
+    DisposableEffect(state.isControlsVisible, isWindowed, isPresenting, state.settings.fullScreen) {
         val window = activity?.window
         if (window != null) {
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -203,7 +203,7 @@ fun ReaderScreen(
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (isPresenting) {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            } else if (state.isControlsVisible || isWindowed) {
+            } else if (state.isControlsVisible || isWindowed || !state.settings.fullScreen) {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             } else {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
@@ -218,16 +218,44 @@ fun ReaderScreen(
         }
     }
 
-    DisposableEffect(activity, isPresenting) {
+    val keepScreenOn = isPresenting || state.settings.keepScreenOn
+    DisposableEffect(activity, keepScreenOn) {
         val window = activity?.window
         val wasKeepScreenOn = window != null &&
             (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
-        if (isPresenting) {
+        if (keepScreenOn) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         onDispose {
-            if (isPresenting && !wasKeepScreenOn) {
+            if (keepScreenOn && !wasKeepScreenOn) {
                 window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    DisposableEffect(viewModel) {
+        ReaderEventBus.activeReader = viewModel
+        onDispose {
+            if (ReaderEventBus.activeReader === viewModel) {
+                ReaderEventBus.activeReader = null
+                ReaderEventBus.volumeKeysTurnPages = false
+                activity?.window?.let { window ->
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(viewModel, state.settings.volumeKeysTurnPages) {
+        ReaderEventBus.volumeKeysTurnPages = state.settings.volumeKeysTurnPages
+    }
+
+    LaunchedEffect(viewModel, activity, state.settings.brightness) {
+        activity?.window?.let { window ->
+            window.attributes = window.attributes.apply {
+                screenBrightness = state.settings.brightness.takeIf { it >= 0f }?.coerceIn(0.01f, 1f)
+                    ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
         }
     }
@@ -481,7 +509,13 @@ fun ReaderScreen(
     }
 
     val isOled = effectiveTheme == ReaderColorTheme.OLED || appThemeMode == AppThemeMode.OLED
-    val pdfColorFilter = remember(effectiveTheme) { pdfThemeColorFilter(effectiveTheme) }
+    val isComic = state.book?.format?.contains("CBZ", ignoreCase = true) == true
+    val invertComic = isComic && state.settings.invertImagesInDark &&
+        (effectiveTheme == ReaderColorTheme.NIGHT || effectiveTheme == ReaderColorTheme.OLED)
+    val pageColorFilter = remember(effectiveTheme, isPdf, invertComic) {
+        if (isPdf || invertComic) pdfThemeColorFilter(effectiveTheme) else null
+    }
+    val currentSettings by rememberUpdatedState(state.settings)
     val effectiveViewMode = if (isWindowed || isPresenting) ReaderViewMode.PAGED else state.settings.viewMode
     val navigationIsStylus = remember { booleanArrayOf(false, false) }
     val writingScrollGuard = remember(state.writingMode) {
@@ -613,9 +647,9 @@ fun ReaderScreen(
                             }
                         } else {
                             when {
-                                offset.x < width * 0.15f && offset.y < height * 0.15f ->
+                                currentSettings.cornerThemeToggle && offset.x < width * 0.15f && offset.y < height * 0.15f ->
                                     viewModel.toggleThemeDayNight()
-                                offset.x > width * 0.85f && offset.y < height * 0.15f ->
+                                currentSettings.cornerBookmark && offset.x > width * 0.85f && offset.y < height * 0.15f ->
                                     viewModel.toggleBookmark()
                                 offset.x < width * 0.22f -> viewModel.previousPage()
                                 offset.x > width * 0.78f -> viewModel.nextPage()
@@ -726,7 +760,7 @@ fun ReaderScreen(
                                         contentDescription = "Página ${state.currentPage + 1}",
                                         contentScale = ContentScale.Fit,
                                         filterQuality = FilterQuality.High,
-                                        colorFilter = if (isPdf) pdfColorFilter else null,
+                                        colorFilter = pageColorFilter,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     StylusInkingLayer(
@@ -768,7 +802,7 @@ fun ReaderScreen(
                                         contentDescription = "Página ${state.currentPage + 1}",
                                         contentScale = ContentScale.Fit,
                                         filterQuality = FilterQuality.High,
-                                        colorFilter = if (isPdf) pdfColorFilter else null,
+                                        colorFilter = pageColorFilter,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                     StylusInkingLayer(
@@ -814,7 +848,7 @@ fun ReaderScreen(
                                             contentDescription = "Página ${state.currentPage + 2}",
                                             contentScale = ContentScale.Fit,
                                             filterQuality = FilterQuality.High,
-                                            colorFilter = if (isPdf) pdfColorFilter else null,
+                                            colorFilter = pageColorFilter,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                         StylusInkingLayer(
@@ -849,7 +883,7 @@ fun ReaderScreen(
                                     contentDescription = "Página ${state.currentPage + 1}",
                                     contentScale = ContentScale.Fit,
                                     filterQuality = FilterQuality.High,
-                                    colorFilter = if (isPdf) pdfColorFilter else null,
+                                    colorFilter = pageColorFilter,
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 StylusInkingLayer(
@@ -895,7 +929,7 @@ fun ReaderScreen(
         }
 
         // Brillo desde el borde izquierdo, disponible al leer.
-        if (zoomScale <= 1.05f) {
+        if (state.settings.edgeBrightness && zoomScale <= 1.05f) {
             Box(
                 modifier = Modifier
                     .width(48.dp)
@@ -905,7 +939,8 @@ fun ReaderScreen(
                         detectVerticalDragGestures { change, dragAmount ->
                             change.consume()
                             val delta = -dragAmount / 600f
-                            val newBrightness = (state.settings.brightness + delta).coerceIn(0.1f, 1.0f)
+                            val start = currentSettings.brightness.takeIf { it >= 0f } ?: systemBrightness(context)
+                            val newBrightness = (start + delta).coerceIn(0.1f, 1.0f)
                             viewModel.updateBrightness(newBrightness)
                         }
                     }
@@ -1817,3 +1852,9 @@ fun ZoomControlPill(
         }
     }
 }
+
+/** Approximate system brightness (0..1), used as the starting point of the first adjustment. */
+private fun systemBrightness(context: android.content.Context): Float =
+    android.provider.Settings.System.getInt(
+        context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
+    ).div(255f).coerceIn(0.1f, 1f)

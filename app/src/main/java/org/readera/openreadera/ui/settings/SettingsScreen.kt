@@ -65,7 +65,6 @@ fun SettingsScreen(
     var showPageTurningDialog by remember { mutableStateOf(false) }
     var showTtsSettingsDialog by remember { mutableStateOf(false) }
     var showIntegrationsDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showAboutOpenReadEraDialog by remember { mutableStateOf(false) }
     var showAppThemeDialog by remember { mutableStateOf(false) }
     var showReaderThemeDialog by remember { mutableStateOf(false) }
@@ -79,14 +78,7 @@ fun SettingsScreen(
     val useNeuralTtsOnline by preferences?.useNeuralTtsOnline?.collectAsState() ?: remember { mutableStateOf(false) }
 
     // Toggle states
-    var resumeBookOnStart by remember { mutableStateOf(false) }
-    var fullScreenMode by remember { mutableStateOf(true) }
-    var dragBrightness by remember { mutableStateOf(false) }
-    var dayNightTouch by remember { mutableStateOf(true) }
-    var bookmarkTouch by remember { mutableStateOf(true) }
-    var multiDocumentMode by remember { mutableStateOf(false) }
-    var screenTimeoutExtend by remember { mutableStateOf(true) }
-    var usageStats by remember { mutableStateOf(false) }
+    val resumeBookOnStart by (preferences?.resumeLastBook ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
 
     Scaffold(
         topBar = {
@@ -185,17 +177,7 @@ fun SettingsScreen(
                             title = "Leer el libro al comenzar",
                             subtitle = "Continúa el último libro al iniciar la app",
                             checked = resumeBookOnStart,
-                            onCheckedChange = { resumeBookOnStart = it }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        SettingsItem(
-                            title = "Lenguaje de interfaz",
-                            subtitle = "Español (predeterminado)",
-                            icon = Icons.Default.Language,
-                            onClick = { showLanguageDialog = true }
+                            onCheckedChange = { preferences?.updateResumeLastBook(it) }
                         )
                     }
 
@@ -248,53 +230,49 @@ fun SettingsScreen(
                         SettingsSwitchItem(
                             title = "Modo pantalla completa",
                             subtitle = "Oculta barras de estado y navegación del sistema",
-                            checked = fullScreenMode,
-                            onCheckedChange = { fullScreenMode = it }
+                            checked = readerSettings.fullScreen,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(fullScreen = it)) }
                         )
                         SettingsSwitchItem(
                             title = "Brillo por arrastre",
                             subtitle = "Ajusta el brillo deslizando en el borde izquierdo",
-                            checked = dragBrightness,
-                            onCheckedChange = { dragBrightness = it }
+                            checked = readerSettings.edgeBrightness,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(edgeBrightness = it)) }
                         )
                         SettingsSwitchItem(
                             title = "Día-Noche táctil",
                             subtitle = "Cambia el tema de color tocando la esquina superior izquierda",
-                            checked = dayNightTouch,
-                            onCheckedChange = { dayNightTouch = it }
+                            checked = readerSettings.cornerThemeToggle,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerThemeToggle = it)) }
                         )
                         SettingsSwitchItem(
                             title = "Señalador táctil",
                             subtitle = "Guarda marcador tocando la esquina superior derecha",
-                            checked = bookmarkTouch,
-                            onCheckedChange = { bookmarkTouch = it }
+                            checked = readerSettings.cornerBookmark,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerBookmark = it)) }
                         )
                         SettingsSwitchItem(
-                            title = "Apagado de pantalla",
-                            subtitle = "Mantiene la pantalla encendida 10 min más que el sistema",
-                            checked = screenTimeoutExtend,
-                            onCheckedChange = { screenTimeoutExtend = it }
+                            title = "Mantener pantalla encendida",
+                            subtitle = "Evita que la pantalla se apague mientras lees",
+                            checked = readerSettings.keepScreenOn,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(keepScreenOn = it)) }
+                        )
+                        SettingsSwitchItem(
+                            title = "Pasar página con los botones de volumen",
+                            subtitle = "Bajar volumen avanza y subir volumen retrocede",
+                            checked = readerSettings.volumeKeysTurnPages,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(volumeKeysTurnPages = it)) }
+                        )
+                        SettingsSwitchItem(
+                            title = "Invertir cómics en modo oscuro",
+                            subtitle = "Invierte los colores de las páginas CBZ con los temas Noche y Negro Puro",
+                            checked = readerSettings.invertImagesInDark,
+                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(invertImagesInDark = it)) }
                         )
                     }
 
                     // TAB 2: Otros
                     2 -> {
-                        SettingsSwitchItem(
-                            title = "Modo de documentos múltiples",
-                            subtitle = "Abre cada documento en ventana Android separada",
-                            checked = multiDocumentMode,
-                            onCheckedChange = { multiDocumentMode = it }
-                        )
-                        SettingsSwitchItem(
-                            title = "Estadísticas de uso",
-                            subtitle = "Envío anónimo de estadísticas para mejorar la app",
-                            checked = usageStats,
-                            onCheckedChange = { usageStats = it }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
                         SettingsItem(
                             title = "Acerca de Axiom",
                             subtitle = "Versión $appVersionName (Open Source), novedades y licencias",
@@ -406,10 +384,6 @@ fun SettingsScreen(
 
     if (showIntegrationsDialog) {
         IntegrationsDialog(onDismiss = { showIntegrationsDialog = false })
-    }
-
-    if (showLanguageDialog) {
-        LanguageDialog(onDismiss = { showLanguageDialog = false })
     }
 
     if (showAboutOpenReadEraDialog) {
@@ -544,12 +518,11 @@ private fun PageTurningDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Animación del pasaje de páginas: Deslizamiento suave")
-                Text("Botones de volumen: Desactivado")
                 Spacer(modifier = Modifier.height(6.dp))
                 Text("Pasaje horizontal: Esquema 1 (zonas táctiles laterales)", fontWeight = FontWeight.SemiBold)
                 Text("Indicador de páginas: Barra con posición actual")
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Pasaje vertical: Desplazamiento continuo", fontWeight = FontWeight.SemiBold)
+                Text("Pasaje vertical: Desplazamiento dentro de cada página", fontWeight = FontWeight.SemiBold)
             }
         },
         confirmButton = {
@@ -633,37 +606,6 @@ private fun IntegrationsDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             Button(onClick = onDismiss) { Text("ACEPTAR") }
-        }
-    )
-}
-
-@Composable
-private fun LanguageDialog(onDismiss: () -> Unit) {
-    val languages = listOf("Automáticamente", "Español", "English", "Català", "Galego", "Euskara", "Français", "Deutsch", "Italiano", "Português", "Русский", "中文")
-    var selectedLang by remember { mutableStateOf("Español") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Lenguaje de interfaz", fontWeight = FontWeight.Bold) },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
-                items(languages) { lang ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedLang = lang }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedLang == lang, onClick = { selectedLang = lang })
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(lang)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text("APLICAR") }
         }
     )
 }

@@ -25,7 +25,11 @@ data class ReaderSettings(
     val brightness: Float = -1f, // -1f means follow system brightness
     val keepScreenOn: Boolean = true,
     val invertImagesInDark: Boolean = false,
-    val volumeKeysTurnPages: Boolean = true,
+    val volumeKeysTurnPages: Boolean = false,
+    val fullScreen: Boolean = true,
+    val edgeBrightness: Boolean = true,
+    val cornerThemeToggle: Boolean = true,
+    val cornerBookmark: Boolean = true,
     val bionicReading: Boolean = false,
     val fontBold: Boolean = false
 )

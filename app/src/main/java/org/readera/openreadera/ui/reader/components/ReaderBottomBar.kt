@@ -94,6 +94,9 @@ fun ReaderBottomBar(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(Icons.Default.BrightnessHigh, contentDescription = null, modifier = Modifier.size(20.dp))
+                    IconButton(onClick = { onBrightnessChange(-1f) }, enabled = brightness >= 0f) {
+                        Icon(Icons.Default.BrightnessAuto, contentDescription = "Usar el brillo del sistema")
+                    }
                 }
             }
 

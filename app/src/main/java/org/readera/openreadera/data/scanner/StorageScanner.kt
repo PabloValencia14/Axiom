@@ -29,8 +29,7 @@ class StorageScanner(
     companion object {
         private const val TAG = "StorageScanner"
         val SUPPORTED_EXTENSIONS = setOf(
-            "pdf", "epub", "mobi", "azw", "azw3", "djvu", "djv",
-            "fb2", "txt", "doc", "docx", "rtf", "cbr", "cbz", "chm"
+            "pdf", "epub", "mobi", "azw", "azw3", "fb2", "txt", "md", "docx", "cbz"
         )
 
         fun getAppBooksDirectory(): File {

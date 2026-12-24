@@ -67,7 +67,8 @@ class MainActivity : ComponentActivity() {
                     AppNavHost(
                         openBookEvents = openBookEventFlow,
                         onOpenFile = ::handleIncomingUri,
-                        windowedMode = windowedMode
+                        windowedMode = windowedMode,
+                        resumeLastBook = intent?.action == Intent.ACTION_MAIN
                     )
                 }
             }
