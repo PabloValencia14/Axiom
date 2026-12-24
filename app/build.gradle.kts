@@ -69,6 +69,10 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+// Releases build one APK per architecture; local builds keep a single app-debug.apk.
+val splitApks = providers.gradleProperty("axiomSplitApks").orNull == "true"
+
 android {
     namespace = "org.readera.openreadera"
     compileSdk = 35
@@ -85,6 +89,7 @@ android {
 
         externalNativeBuild {
             cmake {
+                abiFilters += supportedAbis
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
@@ -92,9 +97,14 @@ android {
                 )
             }
         }
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
+        if (!splitApks) ndk { abiFilters += supportedAbis }
+    }
+
+    splits.abi {
+        isEnable = splitApks
+        reset()
+        include(*supportedAbis.toTypedArray())
+        isUniversalApk = false
     }
 
     sourceSets.getByName("androidTest").assets.srcDir(copyMobiFixtureForAndroidTest)
