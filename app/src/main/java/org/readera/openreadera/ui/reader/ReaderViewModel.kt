@@ -310,6 +310,7 @@ class ReaderViewModel(
 
     fun setReadingActive(active: Boolean) {
         if (active) {
+            lastPageEnteredAtMs = android.os.SystemClock.elapsedRealtime()
             readingSession.resume()
             if (readingClockJob?.isActive != true) readingClockJob = viewModelScope.launch {
                 while (true) { delay(30_000); readingSession.flush() }
