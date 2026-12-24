@@ -5,7 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -13,7 +16,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +37,8 @@ import org.readera.openreadera.ui.settings.SettingsScreen
 fun AppNavHost(
     openBookEvents: Flow<Long> = emptyFlow(),
     onOpenFile: (Uri) -> Unit = {},
-    windowedMode: StateFlow<Boolean> = MutableStateFlow(false)
+    windowedMode: StateFlow<Boolean> = MutableStateFlow(false),
+    resumeLastBook: Boolean = false
 ) {
     val isWindowed by windowedMode.collectAsState()
     val navController = rememberNavController()
@@ -45,6 +52,18 @@ fun AppNavHost(
                 launchSingleTop = true
             }
         }
+    }
+
+    var startupHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (startupHandled) return@LaunchedEffect
+        startupHandled = true
+        if (!resumeLastBook || !app.preferences.resumeLastBook.value) return@LaunchedEffect
+        val last = app.repository.getAllBooksIncludingTrashList()
+            .filter { !it.isTrash && it.lastOpened > 0L }.maxByOrNull { it.lastOpened } ?: return@LaunchedEffect
+        if (withContext(Dispatchers.IO) { File(last.filePath).canRead() } &&
+            navController.currentDestination?.route == Screen.Library.route
+        ) navController.navigate(Screen.Reader.createRoute(last.id)) { launchSingleTop = true }
     }
 
     NavHost(navController = navController, startDestination = Screen.Library.route) {

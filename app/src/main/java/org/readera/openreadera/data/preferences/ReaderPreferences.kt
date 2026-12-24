@@ -26,6 +26,14 @@ class ReaderPreferences(context: Context) {
     private val _libraryCompactMode = MutableStateFlow(prefs.getBoolean("library_compact_mode", false))
     val libraryCompactMode: StateFlow<Boolean> = _libraryCompactMode.asStateFlow()
 
+    private val _resumeLastBook = MutableStateFlow(prefs.getBoolean("resume_last_book", false))
+    val resumeLastBook: StateFlow<Boolean> = _resumeLastBook.asStateFlow()
+
+    fun updateResumeLastBook(enabled: Boolean) {
+        prefs.edit().putBoolean("resume_last_book", enabled).apply()
+        _resumeLastBook.value = enabled
+    }
+
     fun updateLibraryCompactMode(compact: Boolean) {
         prefs.edit().putBoolean("library_compact_mode", compact).apply()
         _libraryCompactMode.value = compact
@@ -103,7 +111,11 @@ class ReaderPreferences(context: Context) {
             brightness = prefs.getFloat("brightness", -1f),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             invertImagesInDark = prefs.getBoolean("invert_images", false),
-            volumeKeysTurnPages = prefs.getBoolean("volume_keys", true),
+            volumeKeysTurnPages = prefs.getBoolean("volume_keys", false),
+            fullScreen = prefs.getBoolean("full_screen", true),
+            edgeBrightness = prefs.getBoolean("edge_brightness", true),
+            cornerThemeToggle = prefs.getBoolean("corner_theme_toggle", true),
+            cornerBookmark = prefs.getBoolean("corner_bookmark", true),
             bionicReading = prefs.getBoolean("bionic_reading", false),
             fontBold = prefs.getBoolean("font_bold", false)
         )
@@ -115,6 +127,27 @@ class ReaderPreferences(context: Context) {
             "Monospace" -> "Monospace"
             else -> "SansSerif"
         }
+
+    fun updateReaderSwitches(settings: ReaderSettings) {
+        prefs.edit()
+            .putBoolean("keep_screen_on", settings.keepScreenOn)
+            .putBoolean("invert_images", settings.invertImagesInDark)
+            .putBoolean("volume_keys", settings.volumeKeysTurnPages)
+            .putBoolean("full_screen", settings.fullScreen)
+            .putBoolean("edge_brightness", settings.edgeBrightness)
+            .putBoolean("corner_theme_toggle", settings.cornerThemeToggle)
+            .putBoolean("corner_bookmark", settings.cornerBookmark)
+            .apply()
+        _settings.value = _settings.value.copy(
+            keepScreenOn = settings.keepScreenOn,
+            invertImagesInDark = settings.invertImagesInDark,
+            volumeKeysTurnPages = settings.volumeKeysTurnPages,
+            fullScreen = settings.fullScreen,
+            edgeBrightness = settings.edgeBrightness,
+            cornerThemeToggle = settings.cornerThemeToggle,
+            cornerBookmark = settings.cornerBookmark
+        )
+    }
 
     fun updateTheme(theme: ReaderColorTheme) {
         prefs.edit().putString("theme", theme.name).apply()

@@ -23,8 +23,21 @@ object ReaderEventBus {
         _events.tryEmit(ReaderHardwareInput(event, isStylus))
     }
 
+    /** True only while a reader is visible and the user enabled volume-key navigation. */
+    @Volatile var volumeKeysTurnPages = false
+
     /** Shared with the isolated reader host so tests exercise the production key route. */
     fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val volumeNavigation = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> ReaderHardwareEvent.PAGE_NEXT
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> ReaderHardwareEvent.PAGE_PREVIOUS
+            else -> null
+        }
+        if (volumeNavigation != null) {
+            if (!volumeKeysTurnPages) return false
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) emit(volumeNavigation)
+            return true
+        }
         if (event.action != android.view.KeyEvent.ACTION_DOWN) return false
         val navigation = when (event.keyCode) {
             android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent.KEYCODE_BUTTON_2,
