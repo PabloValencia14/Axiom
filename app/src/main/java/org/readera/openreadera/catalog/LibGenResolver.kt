@@ -43,7 +43,7 @@ object LibGenResolver {
                 return "$BASE_URL/$rel"
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("LibGenResolver", "Operation failed: ${e.javaClass.simpleName}")
         }
         return null
     }

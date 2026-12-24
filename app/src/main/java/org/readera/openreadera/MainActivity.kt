@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                 val app = applicationContext as OpenReadEraApplication
                 val file = DocumentUriImporter.import(this@MainActivity, uri)
                 if (file == null) {
-                    Log.e(TAG, "Cannot import document URI: $uri")
+                    Log.e(TAG, "Cannot import document (${uri.scheme})")
                     return@launch
                 }
                 val book = Book(
@@ -180,10 +180,10 @@ class MainActivity : ComponentActivity() {
                 val bookId = existing?.id ?: app.repository.insertBook(book)
                 val storedBook = app.repository.getBookByIdSync(bookId) ?: book.copy(id = bookId)
                 app.storageScanner.classifyBook(storedBook)
-                Log.i(TAG, "Opened document from URI: $bookId (${book.title})")
+                Log.i(TAG, "Opened document $bookId")
                 openBookEvents.send(bookId)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to open document URI: $uri", e)
+                Log.e(TAG, "Failed to open document: ${e.javaClass.simpleName}")
             }
         }
     }

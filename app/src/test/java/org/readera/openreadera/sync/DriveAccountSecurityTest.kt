@@ -27,6 +27,7 @@ class DriveAccountSecurityTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Before fun clearIdentity() {
+        org.readera.openreadera.data.security.useTestSecretKey()
         DriveAccountGuard.invalidate()
         context.getSharedPreferences("google_sync_prefs", Context.MODE_PRIVATE).edit().clear().apply()
         context.getSharedPreferences("drive_sync_data", Context.MODE_PRIVATE).edit().clear().apply()

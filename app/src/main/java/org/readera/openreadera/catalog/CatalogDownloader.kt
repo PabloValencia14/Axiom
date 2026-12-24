@@ -175,7 +175,7 @@ class CatalogDownloader(
                         ))
                     }
                 } catch (ce: Exception) {
-                    ce.printStackTrace()
+                    android.util.Log.w("CatalogDownloader", "Operation failed: ${ce.javaClass.simpleName}")
                 }
             }
 
@@ -304,7 +304,7 @@ class CatalogDownloader(
             ) return null
             return "txt"
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("CatalogDownloader", "Operation failed: ${e.javaClass.simpleName}")
         }
         return null
     }

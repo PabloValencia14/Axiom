@@ -14,6 +14,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.readera.openreadera.data.security.encryptLegacySecrets
+import org.readera.openreadera.data.security.getSecret
+import org.readera.openreadera.data.security.putSecret
 
 data class GoogleUserProfile(
     val id: String,
@@ -31,6 +34,7 @@ class GoogleAuthManager(
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("google_sync_prefs", Context.MODE_PRIVATE)
+            .also { it.encryptLegacySecrets("google_token") }
 
     val driveScopeAppData = "https://www.googleapis.com/auth/drive.appdata"
     val driveScopeFile = "https://www.googleapis.com/auth/drive.file"
@@ -64,7 +68,7 @@ class GoogleAuthManager(
                 email = email,
                 displayName = prefs.getString("google_name", email.substringBefore('@')) ?: email.substringBefore('@'),
                 photoUrl = prefs.getString("google_photo", null),
-                accessToken = prefs.getString("google_token", null).takeIf {
+                accessToken = prefs.getSecret("google_token").takeIf {
                     prefs.getString("google_token_account", null) == email
                 }
             )
@@ -106,7 +110,7 @@ class GoogleAuthManager(
             // OAuth callbacks may only authorize the still-selected identity.
             require(token == null || !changed) { "Google account changed during authorization" }
             require(token == null || (prefs.getString("google_token_account", null) == cleanEmail &&
-                prefs.getString("google_token", null) == token)) { "Stale Google authorization" }
+                prefs.getSecret("google_token") == token)) { "Stale Google authorization" }
             changed
         }) { session ->
             val changed = prefs.getString("google_email", null) != cleanEmail
@@ -115,7 +119,7 @@ class GoogleAuthManager(
                     .remove("target_folder_id").remove("target_folder_account")
                     .remove("last_sync_timestamp").apply()
             }
-            val finalToken = token ?: prefs.getString("google_token", null).takeIf {
+            val finalToken = token ?: prefs.getSecret("google_token").takeIf {
                 !changed && prefs.getString("google_token_account", null) == cleanEmail
             }
             val profile = GoogleUserProfile(
@@ -126,7 +130,7 @@ class GoogleAuthManager(
             prefs.edit().putBoolean("is_signed_in", true).putBoolean("explicitly_signed_out", false)
                 .putString("google_id", profile.id).putString("google_email", cleanEmail)
                 .putString("google_name", profile.displayName).remove("google_photo")
-                .putString("google_token", finalToken)
+                .putSecret("google_token", finalToken)
                 .putString("google_token_account", if (finalToken != null) cleanEmail else null).apply()
             profile to session
         }
@@ -154,7 +158,7 @@ class GoogleAuthManager(
                 session.commit {
                     coroutineContext.ensureActive()
                     require(prefs.getString("google_email", null) == cleanEmail) { "Google account changed" }
-                    prefs.edit().putString("google_token", token).putString("google_token_account", cleanEmail).apply()
+                    prefs.edit().putSecret("google_token", token).putString("google_token_account", cleanEmail).apply()
                 }
                 Result.success(token)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

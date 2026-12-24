@@ -7,6 +7,9 @@ import org.readera.openreadera.catalog.CatalogRequestExecutor
 import org.readera.openreadera.catalog.CatalogUrlSecurity
 import org.readera.openreadera.core.io.TransferLimits
 import org.readera.openreadera.core.io.readBoundedText
+import org.readera.openreadera.data.security.encryptLegacySecrets
+import org.readera.openreadera.data.security.getSecret
+import org.readera.openreadera.data.security.putSecret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -24,6 +27,7 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("zlibrary_prefs", Context.MODE_PRIVATE)
+            .also { it.encryptLegacySecrets("remix_userid", "remix_userkey", "saved_cookies") }
 
     companion object {
         const val DEFAULT_MIRROR = "https://singlelogin.rs"
@@ -32,8 +36,8 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
 
     init {
         // Sanitize legacy fake credentials from scam/broken mirrors (e.g. z-lib.id)
-        val savedKey = prefs.getString("remix_userkey", null)
-        val savedId = prefs.getString("remix_userid", null)
+        val savedKey = prefs.getSecret("remix_userkey")
+        val savedId = prefs.getSecret("remix_userid")
         val savedMirror = prefs.getString("custom_mirror", null)
         if (savedKey?.startsWith("web_session_") == true ||
             savedId?.startsWith("zuser_") == true ||
@@ -105,14 +109,14 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
             return !key.isNullOrBlank() && !key.startsWith("web_session_")
         }
 
-    fun getRemixUserId(): String? = prefs.getString("remix_userid", null)?.takeIf { !it.startsWith("zuser_") }
-    fun getRemixUserKey(): String? = prefs.getString("remix_userkey", null)?.takeIf { !it.startsWith("web_session_") }
+    fun getRemixUserId(): String? = prefs.getSecret("remix_userid")?.takeIf { !it.startsWith("zuser_") }
+    fun getRemixUserKey(): String? = prefs.getSecret("remix_userkey")?.takeIf { !it.startsWith("web_session_") }
     fun getUserEmail(): String? = prefs.getString("user_email", null)
     fun getUserName(): String? = prefs.getString("user_name", null)
     fun getDownloadsToday(): Int = prefs.getInt("downloads_today", 0)
     fun getDownloadsLimit(): Int = prefs.getInt("downloads_limit", 10)
 
-    fun getSavedCookies(): String? = prefs.getString("saved_cookies", null)
+    fun getSavedCookies(): String? = prefs.getSecret("saved_cookies")
 
     fun logout() {
         val origin = mirror
@@ -162,7 +166,7 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
                 if (cookieJar["remix_userkey"].isNullOrBlank() || cookieJar["remix_userid"].isNullOrBlank())
                     return@withContext Result.failure(Exception("El servidor no devolvió una sesión válida."))
                 val cookieStr = cookieJar.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                prefs.edit().putString("saved_cookies", cookieStr).apply()
+                prefs.edit().putSecret("saved_cookies", cookieStr).apply()
 
                 val profile = ZLibProfile(
                     id = cookieJar.getValue("remix_userid"),
@@ -221,7 +225,7 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
                     val dlLimit = user.optInt("downloads_limit", 10)
 
                     val cookieStr = "remix_userid=$cleanId; remix_userkey=$cleanKey"
-                    prefs.edit().putString("saved_cookies", cookieStr).apply()
+                    prefs.edit().putSecret("saved_cookies", cookieStr).apply()
 
                     val profile = ZLibProfile(
                         id = cleanId.ifBlank { id },
@@ -245,8 +249,8 @@ class ZLibraryClient internal constructor(private val context: Context, http: Ok
 
     private fun saveProfile(profile: ZLibProfile) {
         prefs.edit()
-            .putString("remix_userid", profile.id)
-            .putString("remix_userkey", profile.remixUserkey)
+            .putSecret("remix_userid", profile.id)
+            .putSecret("remix_userkey", profile.remixUserkey)
             .putString("user_email", profile.email)
             .putString("user_name", profile.name)
             .putInt("downloads_today", profile.downloadsToday)

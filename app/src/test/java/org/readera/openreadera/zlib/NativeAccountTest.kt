@@ -16,6 +16,7 @@ class NativeAccountTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(code).message("Fixture").body(json.toResponseBody()).build()
         }.build()
+        org.readera.openreadera.data.security.useTestSecretKey()
         return ZLibraryClient(RuntimeEnvironment.getApplication(), client)
     }
 
