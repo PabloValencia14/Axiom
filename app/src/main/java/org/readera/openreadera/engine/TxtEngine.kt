@@ -12,14 +12,18 @@ class TxtEngine : DocumentEngine {
 
     companion object {
         private const val TAG = "TxtEngine"
-        private const val CHARS_PER_PAGE = 1800
+        private const val SECTION_CHARS = 64_000
         private val BIONIC_WORD_REGEX = Regex("""\b\w+\b""")
     }
 
     override val isAvailable: Boolean = true
     override val engineName: String = "Axiom TXT/FB2 Core"
 
-    private val pages = mutableListOf<String>()
+    private data class TextPage(val start: Int, val end: Int)
+
+    private var body: String = ""
+    // Replaced as a whole: the UI reads page ranges while a reflow runs in the background.
+    @Volatile private var pages: List<TextPage> = emptyList()
     private val outlineItems = mutableListOf<OutlineItem>()
     private var docTitle: String = ""
     private val layoutCache = android.util.LruCache<String, StaticLayout>(24)
@@ -32,7 +36,8 @@ class TxtEngine : DocumentEngine {
             if (!file.exists() || !file.canRead()) return false
 
             docTitle = file.nameWithoutExtension.replace('_', ' ')
-            paginate(file)
+            body = readBody(file)
+            paginate()
             Log.i(TAG, "TXT file loaded with ${pages.size} pages")
             return pages.isNotEmpty()
         } catch (e: Exception) {
@@ -41,72 +46,91 @@ class TxtEngine : DocumentEngine {
         }
     }
 
-    private fun paginate(file: File) {
-        pages.clear()
-        outlineItems.clear()
-        var pageNum = 0
-        val pending = StringBuilder(CHARS_PER_PAGE + 1)
-
-        fun commitPage(end: Int) {
-            val chunk = pending.substring(0, end).trim()
-            if (chunk.isNotEmpty()) {
-                pages.add(chunk)
-                if (pageNum % 10 == 0) {
-                    outlineItems.add(OutlineItem(title = "Sección ${(pageNum / 10) + 1}", page = pageNum, level = 0))
-                }
-                pageNum++
-            }
-            pending.delete(0, end)
-        }
-
-        fun commitReadyPages() {
-            while (pending.length > CHARS_PER_PAGE) {
-                var end = CHARS_PER_PAGE
-                // A streaming chunk must not separate a UTF-16 surrogate pair.
-                if (Character.isHighSurrogate(pending[end - 1]) && Character.isLowSurrogate(pending[end])) end--
-                val breakPoint = maxOf(
-                    pending.lastIndexOf("\n", CHARS_PER_PAGE),
-                    pending.lastIndexOf(".", CHARS_PER_PAGE)
-                )
-                if (breakPoint > CHARS_PER_PAGE / 2) end = breakPoint + 1
-                commitPage(end)
-            }
-        }
-
-        file.bufferedReader(Charsets.UTF_8).use { reader ->
+    private fun readBody(file: File): String {
+        val text = StringBuilder()
+        TextEncoding.openReader(file).use { reader ->
             val input = CharArray(8192)
-            var pendingCarriageReturn = false
+            var previousWasReturn = false
             while (true) {
                 val count = reader.read(input)
                 if (count < 0) break
                 for (index in 0 until count) {
                     val char = input[index]
-                    if (pendingCarriageReturn) {
-                        if (char == '\n') {
-                            pending.append('\n')
-                            pendingCarriageReturn = false
-                            commitReadyPages()
-                            continue
-                        }
-                        pending.append('\r')
-                        pendingCarriageReturn = false
-                        commitReadyPages()
-                    }
-                    if (char == '\r') {
-                        pendingCarriageReturn = true
-                    } else {
-                        pending.append(char)
-                        commitReadyPages()
-                    }
+                    if (char == '\r' || (char == '\n' && !previousWasReturn)) text.append('\n')
+                    else if (char != '\n') text.append(char)
+                    previousWasReturn = char == '\r'
                 }
             }
-            if (pendingCarriageReturn) {
-                pending.append('\r')
-                commitReadyPages()
-            }
         }
+        return text.toString()
+    }
 
-        if (pending.isNotEmpty()) commitPage(pending.length)
+    /** Fills each page with the lines that fit at the current typography, so no text is clipped. */
+    private fun paginate() {
+        val newPages = mutableListOf<TextPage>()
+        outlineItems.clear()
+        val (width, height) = getDimensions()
+        val metrics = pageMetrics(height, currentOptions)
+        val paint = bodyPaint(currentOptions)
+        val font = paint.fontMetrics
+        val padding = (font.ascent - font.top) + (font.bottom - font.descent)
+        val availableHeight = metrics.bodyBottom - metrics.bodyTop - padding
+
+        var sectionStart = 0
+        while (sectionStart < body.length) {
+            val sectionEnd = sectionEnd(sectionStart)
+            val layout = bodyLayout(body.substring(sectionStart, sectionEnd), width.toInt(), currentOptions, paint)
+            var nextSection = sectionEnd
+            var firstLine = 0
+            while (firstLine < layout.lineCount) {
+                val top = layout.getLineTop(firstLine)
+                var lastLine = firstLine
+                while (lastLine + 1 < layout.lineCount && layout.getLineBottom(lastLine + 1) - top <= availableHeight) lastLine++
+                val start = sectionStart + layout.getLineStart(firstLine)
+                // An unfinished last page continues with the text of the next section.
+                if (lastLine == layout.lineCount - 1 && sectionEnd < body.length && firstLine > 0) {
+                    nextSection = start
+                    break
+                }
+                newPages.addPage(start, sectionStart + layout.getLineEnd(lastLine))
+                firstLine = lastLine + 1
+            }
+            sectionStart = nextSection
+        }
+        pages = newPages
+        for (page in newPages.indices step 10) {
+            outlineItems.add(OutlineItem(title = "Sección ${page / 10 + 1}", page = page, level = 0))
+        }
+    }
+
+    private fun sectionEnd(start: Int): Int {
+        val limit = start + SECTION_CHARS
+        if (limit >= body.length) return body.length
+        val breakPoint = body.lastIndexOf('\n', limit - 1).takeIf { it > start + SECTION_CHARS / 2 }
+            ?: body.lastIndexOf(' ', limit - 1).takeIf { it > start + SECTION_CHARS / 2 }
+        if (breakPoint != null) return breakPoint + 1
+        return if (Character.isLowSurrogate(body[limit])) limit - 1 else limit
+    }
+
+    private fun MutableList<TextPage>.addPage(start: Int, end: Int) {
+        var first = start
+        var last = end
+        while (first < last && body[first].isWhitespace()) first++
+        while (last > first && body[last - 1].isWhitespace()) last--
+        if (first < last) add(TextPage(first, last))
+    }
+
+    private fun pageText(page: TextPage): String = body.substring(page.start, page.end)
+
+    private class PageMetrics(val marginTop: Float, val marginBottom: Float, val bodyTop: Float, val bodyBottom: Float)
+
+    private fun footerSize(options: RenderOptions): Float =
+        ((options.fontSizeSp * 0.7f) * (1400f / 700f)).coerceIn(16f, 40f)
+
+    private fun pageMetrics(height: Float, options: RenderOptions): PageMetrics {
+        val marginTop = (height * 0.035f).coerceIn(24f, 65f)
+        val marginBottom = (height * 0.045f).coerceIn(28f, 75f)
+        return PageMetrics(marginTop, marginBottom, marginTop + 32f, height - marginBottom / 2f - footerSize(options))
     }
 
     private var currentOptions = RenderOptions()
@@ -123,7 +147,15 @@ class TxtEngine : DocumentEngine {
             layoutCache.evictAll()
             textLayoutCache.evictAll()
         }
+        val repaginate = options.fontSizeSp != currentOptions.fontSizeSp ||
+            options.fontFamily != currentOptions.fontFamily ||
+            options.fontBold != currentOptions.fontBold ||
+            options.lineSpacing != currentOptions.lineSpacing ||
+            options.marginHorizontalDp != currentOptions.marginHorizontalDp ||
+            options.bionicReading != currentOptions.bionicReading ||
+            options.targetAspectRatio != currentOptions.targetAspectRatio
         currentOptions = options.copy()
+        if (repaginate) paginate()
         return getPageCount()
     }
 
@@ -135,7 +167,7 @@ class TxtEngine : DocumentEngine {
     }
 
     override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions): Boolean {
-        val text = pages.getOrNull(pageIndex) ?: pages.firstOrNull() ?: return false
+        val text = pageText(pages.getOrNull(pageIndex) ?: pages.firstOrNull() ?: return false)
 
         val (bgColor, _, headerColor) = when {
             options.consoleMode -> Triple(Color.parseColor("#001400"), Color.parseColor("#00FF66"), Color.parseColor("#00CC52"))
@@ -155,9 +187,10 @@ class TxtEngine : DocumentEngine {
         val scale = w / 1400f
 
         val marginX = (options.marginHorizontalDp * (1400f / 400f)).coerceIn(32f, 160f) * scale
-        val marginTop = (h * 0.035f).coerceIn(24f * scale, 65f * scale)
-        val marginBottom = (h * 0.045f).coerceIn(28f * scale, 75f * scale)
-        val bodyStartY = marginTop + (32f * scale)
+        val metrics = pageMetrics(pageHeight, options)
+        val marginTop = metrics.marginTop
+        val marginBottom = metrics.marginBottom
+        val bodyStartY = metrics.bodyTop
 
         // Title
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -185,7 +218,7 @@ class TxtEngine : DocumentEngine {
         // Page number
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = headerColor
-            textSize = ((options.fontSizeSp * 0.7f) * (1400f / 700f)).coerceIn(16f, 40f) * scale
+            textSize = footerSize(options)
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText("${pageIndex + 1} / ${pages.size}", w / 2f, h - (marginBottom / 2f), footerPaint)
@@ -196,24 +229,24 @@ class TxtEngine : DocumentEngine {
 
     override fun getPageTextLayout(pageIndex: Int): PageTextLayout {
         textLayoutCache.get(pageIndex)?.let { return it }
-        val text = pages.getOrNull(pageIndex) ?: return PageTextLayout("", emptyList())
+        val text = pages.getOrNull(pageIndex)?.let(::pageText) ?: return PageTextLayout("", emptyList())
         val (pageWidth, pageHeight) = getDimensions()
         val options = currentOptions
         val scale = pageWidth / 1400f
         val marginX = (options.marginHorizontalDp * (1400f / 400f)).coerceIn(32f, 160f) * scale
-        val marginTop = (pageHeight * 0.035f).coerceIn(24f * scale, 65f * scale)
         return getPageBodyLayout(pageIndex, text, pageWidth.toInt(), options)
-            .pageTextLayout(text, pageWidth, pageHeight, marginX, marginTop + 32f * scale)
+            .pageTextLayout(text, pageWidth, pageHeight, marginX, pageMetrics(pageHeight, options).bodyTop)
             .also { textLayoutCache.put(pageIndex, it) }
     }
 
     private fun getPageBodyLayout(pageIndex: Int, text: String, width: Int, options: RenderOptions): StaticLayout {
         val cacheKey = "${pageIndex}_${width}_$options"
         layoutCache.get(cacheKey)?.let { return it }
-        val scale = width / 1400f
-        val marginX = (options.marginHorizontalDp * (1400f / 400f)).coerceIn(32f, 160f) * scale
-        val scaledFontSize = (options.fontSizeSp * (1400f / 700f)).coerceIn(22f, 60f) * scale
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        return bodyLayout(text, width, options, bodyPaint(options)).also { layoutCache.put(cacheKey, it) }
+    }
+
+    private fun bodyPaint(options: RenderOptions): TextPaint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             color = when {
                 options.consoleMode -> Color.parseColor("#00FF66")
                 options.oledMode -> Color.parseColor("#E4E4E4")
@@ -221,7 +254,7 @@ class TxtEngine : DocumentEngine {
                 options.twilightMode -> Color.parseColor("#3C2E1E")
                 else -> Color.parseColor("#181818")
             }
-            textSize = scaledFontSize
+            textSize = (options.fontSizeSp * (1400f / 700f)).coerceIn(22f, 60f)
             typeface = Typeface.create(
                 when (options.fontFamily.lowercase()) {
                     "serif" -> Typeface.SERIF
@@ -232,28 +265,35 @@ class TxtEngine : DocumentEngine {
                 if (options.fontBold) Typeface.BOLD else Typeface.NORMAL
             )
         }
+
+    /** Greedy breaks keep a page's lines identical whether laid out alone or within its section. */
+    private fun bodyLayout(text: String, width: Int, options: RenderOptions, paint: TextPaint): StaticLayout {
+        val marginX = (options.marginHorizontalDp * (1400f / 400f)).coerceIn(32f, 160f)
         val displayText: CharSequence = if (options.bionicReading) applyBionicReading(text) else text
         val contentWidth = maxOf(200, (width - (marginX * 2)).toInt())
-        return StaticLayout.Builder.obtain(displayText, 0, displayText.length, textPaint, contentWidth)
+        return StaticLayout.Builder.obtain(displayText, 0, displayText.length, paint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setLineSpacing(0f, options.lineSpacing)
             .setIncludePad(true)
-            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
-            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
+            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
-            .also { layoutCache.put(cacheKey, it) }
     }
 
     override fun getPageText(pageIndex: Int): String {
-        return pages.getOrNull(pageIndex) ?: ""
+        return pages.getOrNull(pageIndex)?.let(::pageText) ?: ""
     }
+
+    override fun getPageTextRange(pageIndex: Int): PageTextRange? =
+        pages.getOrNull(pageIndex)?.let { PageTextRange(0, it.start, it.end) }
 
     override fun getOutline(): List<OutlineItem> = outlineItems
 
     override fun search(query: String): List<SearchResult> {
         if (query.isBlank()) return emptyList()
         val results = mutableListOf<SearchResult>()
-        for ((idx, page) in pages.withIndex()) {
+        for ((idx, range) in pages.withIndex()) {
+            val page = pageText(range)
             var index = page.indexOf(query, 0, ignoreCase = true)
             while (index != -1 && results.size < 50) {
                 val start = maxOf(0, index - 35)
@@ -267,7 +307,8 @@ class TxtEngine : DocumentEngine {
     }
 
     override fun close() {
-        pages.clear()
+        body = ""
+        pages = emptyList()
         outlineItems.clear()
         layoutCache.evictAll()
         textLayoutCache.evictAll()

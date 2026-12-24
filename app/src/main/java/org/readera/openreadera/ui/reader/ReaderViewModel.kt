@@ -500,11 +500,11 @@ class ReaderViewModel(
         renderOptionsJob = viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isLoadingPage = true, error = null) }
-                val count = withContext(Dispatchers.IO) {
+                val (count, outline) = withContext(Dispatchers.IO) {
                     val optionsContext = currentCoroutineContext()
                     synchronized(currentEngine) {
                         optionsContext.ensureActive()
-                        currentEngine.applyOptions(options).coerceAtLeast(1)
+                        currentEngine.applyOptions(options).coerceAtLeast(1) to currentEngine.getOutline().toList()
                     }
                 }
                 // Navigation while reflow was running still uses the previous page count.
@@ -515,7 +515,7 @@ class ReaderViewModel(
                 invalidatePageText()
                 pageAspectRatios.clear()
                 _uiState.update {
-                    it.copy(totalPages = count, currentPage = page,
+                    it.copy(totalPages = count, currentPage = page, outline = outline,
                         activeInkPage = if (oldPage == page) it.activeInkPage else page,
                         currentPageBitmap = if (oldPage == page) it.currentPageBitmap else null,
                         secondPageBitmap = if (oldPage == page) it.secondPageBitmap else null,
@@ -624,7 +624,7 @@ class ReaderViewModel(
                         activeEngine.applyOptions(options)
                     }
                     val count = maxOf(1, activeEngine.getPageCount())
-                    val outline = activeEngine.getOutline()
+                    val outline = activeEngine.getOutline().toList()
 
                     val targetPage = if (requestedPage >= 0) {
                         requestedPage.coerceIn(0, count - 1).also { requestedPage = -1 }
