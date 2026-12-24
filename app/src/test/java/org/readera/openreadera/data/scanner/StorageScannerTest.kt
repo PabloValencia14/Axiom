@@ -141,7 +141,7 @@ class StorageScannerTest {
         repository.updateProgress(scanned.id, 7, 50f, 14)
         repository.addBookmark(Bookmark(bookId = scanned.id, page = 7, title = "Nota"))
         assertTrue(original.delete())
-        val missing = repository.getAllBooksList()
+        val missing = repository.getAllBooksList().toMutableList()
 
         val different = File(internalRoot, "libro.txt").apply { writeText("otros") }
         assertNotEquals(scanned.id, scanner.indexImportedFile(different, missing).id)
@@ -153,6 +153,23 @@ class StorageScannerTest {
         assertEquals(same.absolutePath, book.filePath)
         assertEquals(7, book.currentPage)
         assertEquals("Nota", repository.getBookmarksForBook(book.id).first().single().title)
+    }
+
+    @Test
+    fun identicalCopiesEachRelinkTheirOwnMissingBook() = runBlocking {
+        val originals = listOf("a.txt", "b.txt").map { File(root, it).apply { writeText("texto") } }
+        scanner.scanStorage()
+        val ids = repository.getAllBooksList().associate { File(it.filePath).name to it.id }
+        originals.forEach { assertTrue(it.delete()) }
+        val missing = repository.getAllBooksList().toMutableList()
+
+        for (name in listOf("b.txt", "a.txt")) {
+            val copy = File(internalRoot, name).apply { writeText("texto") }
+            assertEquals(ids[name], scanner.indexImportedFile(copy, missing).id)
+        }
+        val extra = File(internalRoot, "c.txt").apply { writeText("texto") }
+        assertFalse(scanner.indexImportedFile(extra, missing).id in ids.values)
+        assertEquals(3, repository.getAllBooksList().size)
     }
 
     @Test
