@@ -228,7 +228,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 
     // Storage Access Framework DocumentFile
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     // WorkManager for background periodic synchronization
     implementation("androidx.work:work-runtime-ktx:2.9.1")
