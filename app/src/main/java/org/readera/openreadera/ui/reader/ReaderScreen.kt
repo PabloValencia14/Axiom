@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -55,6 +57,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -65,8 +68,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import org.readera.openreadera.ui.reader.components.PageDrawingGeometry
+import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
@@ -340,20 +347,35 @@ fun ReaderScreen(
     var movementLocked by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
+    var settledZoomScale by remember { mutableFloatStateOf(1.0f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var pageDragOffset by remember { mutableFloatStateOf(0f) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(state.currentPage) {
         zoomScale = 1.0f
+        settledZoomScale = 1.0f
         panOffset = Offset.Zero
+        pageDragOffset = 0f
     }
-    LaunchedEffect(zoomScale) {
-        if (zoomScale > 1.05f) delay(180L)
-        viewModel.setZoomScale(zoomScale)
+    LaunchedEffect(zoomScale, panOffset, viewportSize, state.currentPage, state.settings.theme, state.currentPageBitmap) {
+        viewModel.updateZoomViewport(
+            scale = zoomScale,
+            panOffsetX = panOffset.x,
+            panOffsetY = panOffset.y,
+            width = viewportSize.width,
+            height = viewportSize.height
+        )
+        if (zoomScale <= 1.0f) {
+            settledZoomScale = 1.0f
+        } else {
+            delay(100L)
+            settledZoomScale = zoomScale
+        }
     }
 
     val applyZoom: (Float) -> Unit = { newScale ->
-        val clamped = newScale.coerceIn(1.0f, 5.0f)
+        val clamped = newScale.coerceIn(1.0f, ZoomTileGeometry.MAX_ZOOM)
         if (clamped <= 1.05f) {
             zoomScale = 1.0f
             panOffset = Offset.Zero
@@ -661,7 +683,7 @@ fun ReaderScreen(
                         }
                     }
             }
-            .pointerInput(viewportSize, movementLocked) {
+            .pointerInput(viewportSize, movementLocked, effectiveViewMode, effectiveTopBarHeight, isFixedDoc) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     if (movementLocked) {
@@ -674,45 +696,83 @@ fun ReaderScreen(
                     }
                     var includesNonTouch = firstDown.type != PointerType.Touch
                     var pastTouchSlop = false
+                    var isHorizontalPageSwipe = false
                     var accumulatedPan = Offset.Zero
                     var accumulatedZoom = 1f
                     val touchSlop = viewConfiguration.touchSlop
-                    do {
-                        val event = awaitPointerEvent()
-                        includesNonTouch = includesNonTouch ||
-                            event.changes.any { it.type != PointerType.Touch }
-                        val consumed = event.changes.any { it.isConsumed }
-                        if (!includesNonTouch && !consumed) {
-                            val pan = event.calculatePan()
-                            val zoom = event.calculateZoom()
-                            if (!pastTouchSlop) {
-                                accumulatedPan += pan
-                                accumulatedZoom *= zoom
-                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                                if (accumulatedPan.getDistance() > touchSlop ||
-                                    abs(1f - accumulatedZoom) * centroidSize > touchSlop
-                                ) {
-                                    pastTouchSlop = true
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            includesNonTouch = includesNonTouch ||
+                                event.changes.any { it.type != PointerType.Touch }
+                            val consumed = event.changes.any { it.isConsumed }
+                            if (!includesNonTouch && !consumed) {
+                                val pan = event.calculatePan()
+                                val zoom = event.calculateZoom()
+                                val multiTouch = event.changes.count { it.pressed } > 1
+                                if (!pastTouchSlop) {
+                                    accumulatedPan += pan
+                                    accumulatedZoom *= zoom
+                                    val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                    val zoomMotion = abs(1f - accumulatedZoom) * centroidSize
+                                    if (multiTouch && zoomMotion > touchSlop) {
+                                        pastTouchSlop = true
+                                        isHorizontalPageSwipe = false
+                                    } else if (accumulatedPan.getDistance() > touchSlop) {
+                                        if (zoomScale <= 1.02f && !multiTouch) {
+                                            if (abs(accumulatedPan.x) > abs(accumulatedPan.y) * 1.2f) {
+                                                pastTouchSlop = true
+                                                isHorizontalPageSwipe = true
+                                            }
+                                        } else {
+                                            pastTouchSlop = true
+                                            isHorizontalPageSwipe = false
+                                        }
+                                    }
+                                }
+                                if (pastTouchSlop) {
+                                    if (isHorizontalPageSwipe && !multiTouch && zoomScale <= 1.02f) {
+                                        val maxDrag = (viewportSize.width * 0.35f).coerceAtLeast(120f)
+                                        val nextDrag = (pageDragOffset + pan.x).coerceIn(-maxDrag, maxDrag)
+                                        pageDragOffset = nextDrag
+                                    } else {
+                                        isHorizontalPageSwipe = false
+                                        pageDragOffset = 0f
+                                        val oldScale = zoomScale
+                                        val newScale = (oldScale * zoom).coerceIn(1.0f, ZoomTileGeometry.MAX_ZOOM)
+                                        val centroid = event.calculateCentroid(useCurrent = false)
+                                        val topInset = if (isFixedDoc) effectiveTopBarHeight.toFloat() else 0f
+                                        val (nextPanX, nextPanY) = ZoomTileGeometry.computePinchPan(
+                                            viewportWidth = viewportSize.width.toFloat(),
+                                            viewportHeight = viewportSize.height.toFloat(),
+                                            oldScale = oldScale,
+                                            newScale = newScale,
+                                            oldPanX = panOffset.x,
+                                            oldPanY = panOffset.y,
+                                            centroidX = if (centroid.isSpecified) centroid.x else viewportSize.width / 2f,
+                                            centroidY = if (centroid.isSpecified) centroid.y - topInset else viewportSize.height / 2f,
+                                            panDeltaX = pan.x,
+                                            panDeltaY = pan.y
+                                        )
+                                        zoomScale = if (newScale <= 1.02f) 1.0f else newScale
+                                        panOffset = Offset(nextPanX, nextPanY)
+                                    }
+                                    event.changes.forEach { change ->
+                                        if (change.position != change.previousPosition) change.consume()
+                                    }
                                 }
                             }
-                            if (pastTouchSlop) {
-                                val newScale = (zoomScale * zoom).coerceIn(1.0f, 5.0f)
-                                applyZoom(newScale)
-                                if (newScale <= 1.02f) {
-                                    panOffset = Offset.Zero
-                                } else {
-                                    val maxPanX = (viewportSize.width * (newScale - 1f)) / 2f
-                                    val maxPanY = (viewportSize.height * (newScale - 1f)) / 2f
-                                    val nextPanX = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX)
-                                    val nextPanY = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY)
-                                    panOffset = Offset(nextPanX, nextPanY)
-                                }
-                                event.changes.forEach { change ->
-                                    if (change.position != change.previousPosition) change.consume()
-                                }
+                        } while (event.changes.any { it.pressed })
+                        if (isHorizontalPageSwipe && viewportSize.width > 0) {
+                            val threshold = minOf(viewportSize.width * 0.14f, 120f)
+                            when {
+                                pageDragOffset < -threshold -> viewModel.nextPage()
+                                pageDragOffset > threshold -> viewModel.previousPage()
                             }
                         }
-                    } while (event.changes.any { it.pressed })
+                    } finally {
+                        pageDragOffset = 0f
+                    }
                 }
             }
     ) {
@@ -732,7 +792,7 @@ fun ReaderScreen(
                 .graphicsLayer {
                     scaleX = zoomScale
                     scaleY = zoomScale
-                    translationX = panOffset.x
+                    translationX = panOffset.x + pageDragOffset
                     translationY = panOffset.y
                 },
             contentAlignment = Alignment.Center
@@ -807,7 +867,7 @@ fun ReaderScreen(
                                                 pageTextRange = viewModel.getPageTextRange(pageIndex),
                                                 pageTextLayout = state.pageText[pageIndex]?.layout,
                                                 writingMode = state.writingMode,
-                                                inputScale = zoomScale,
+                                                inputScale = settledZoomScale,
                                                 currentTool = state.currentDrawingTool,
                                                 currentColorHex = state.currentStrokeColorHex,
                                                 currentStrokeWidth = state.currentStrokeWidth,
@@ -855,7 +915,7 @@ fun ReaderScreen(
                                         pageTextRange = viewModel.getPageTextRange(state.currentPage),
                                         pageTextLayout = state.pageText[state.currentPage]?.layout,
                                         writingMode = state.writingMode,
-                                        inputScale = zoomScale,
+                                        inputScale = settledZoomScale,
                                         currentTool = state.currentDrawingTool,
                                         currentColorHex = state.currentStrokeColorHex,
                                         currentStrokeWidth = state.currentStrokeWidth,
@@ -901,7 +961,7 @@ fun ReaderScreen(
                                             pageTextRange = viewModel.getPageTextRange(state.currentPage + 1),
                                             pageTextLayout = state.pageText[state.currentPage + 1]?.layout,
                                             writingMode = state.writingMode,
-                                            inputScale = zoomScale,
+                                            inputScale = settledZoomScale,
                                             currentTool = state.currentDrawingTool,
                                             currentColorHex = state.currentStrokeColorHex,
                                             currentStrokeWidth = state.currentStrokeWidth,
@@ -929,6 +989,29 @@ fun ReaderScreen(
                                     colorFilter = pageColorFilter,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                val activeTile = state.zoomTile?.takeIf {
+                                    it.page == state.currentPage && !it.bitmap.isRecycled
+                                }
+                                if (activeTile != null) {
+                                    val tileImageBitmap = remember(activeTile.bitmap) { activeTile.bitmap.asImageBitmap() }
+                                    val tileAspectRatio = viewModel.getPageAspectRatio(state.currentPage)
+                                        .takeIf { it > 0f }
+                                        ?: (firstBitmap.width.toFloat() / firstBitmap.height.coerceAtLeast(1))
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val fit = PageDrawingGeometry.fitRect(size.width, size.height, tileAspectRatio)
+                                        val dstLeft = (fit.left + activeTile.region.left * fit.width).roundToInt()
+                                        val dstTop = (fit.top + activeTile.region.top * fit.height).roundToInt()
+                                        val dstW = (activeTile.region.width() * fit.width).roundToInt().coerceAtLeast(1)
+                                        val dstH = (activeTile.region.height() * fit.height).roundToInt().coerceAtLeast(1)
+                                        drawImage(
+                                            image = tileImageBitmap,
+                                            dstOffset = IntOffset(dstLeft, dstTop),
+                                            dstSize = IntSize(dstW, dstH),
+                                            filterQuality = FilterQuality.High,
+                                            colorFilter = pageColorFilter
+                                        )
+                                    }
+                                }
                                 StylusInkingLayer(
                                     page = state.currentPage,
                                     savedStrokes = viewModel.strokesForPage(state.currentPage),
@@ -936,7 +1019,7 @@ fun ReaderScreen(
                                     pageTextRange = viewModel.getPageTextRange(state.currentPage),
                                     pageTextLayout = state.pageText[state.currentPage]?.layout,
                                     writingMode = state.writingMode,
-                                    inputScale = zoomScale,
+                                    inputScale = settledZoomScale,
                                     currentTool = state.currentDrawingTool,
                                     currentColorHex = state.currentStrokeColorHex,
                                     currentStrokeWidth = state.currentStrokeWidth,

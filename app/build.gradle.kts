@@ -114,11 +114,22 @@ android {
         sourceSets.getByName("androidTest").java.srcDir("src/debug/java")
     }
 
+    // CI provides the release key; local builds fall back to the debug key.
+    val releaseKeystore = providers.environmentVariable("AXIOM_KEYSTORE_FILE").orNull
+    if (releaseKeystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("AXIOM_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("AXIOM_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("AXIOM_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

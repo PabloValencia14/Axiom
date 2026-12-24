@@ -155,7 +155,7 @@ class CoverExtractor(
         }
     }
 
-    private fun computeSha1(file: File): String {
+    internal fun computeSha1(file: File): String {
         val digest = MessageDigest.getInstance("SHA-1")
         file.inputStream().buffered().use { fis ->
             val buffer = ByteArray(16384)

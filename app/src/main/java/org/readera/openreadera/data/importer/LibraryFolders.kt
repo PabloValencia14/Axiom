@@ -23,7 +23,7 @@ class LibraryFolders(private val context: Context) {
     suspend fun importNew(
         extensions: Set<String>,
         known: (name: String, size: Long) -> Boolean,
-        onImported: suspend (name: String, file: File) -> Unit
+        onImported: suspend (File) -> Unit
     ) {
         for (folder in uris) {
             val root = DocumentFile.fromTreeUri(context, Uri.parse(folder)) ?: continue
@@ -35,7 +35,7 @@ class LibraryFolders(private val context: Context) {
         folder: DocumentFile,
         extensions: Set<String>,
         known: (name: String, size: Long) -> Boolean,
-        onImported: suspend (name: String, file: File) -> Unit
+        onImported: suspend (File) -> Unit
     ) {
         for (entry in folder.listFiles()) {
             val name = entry.name ?: continue
@@ -50,7 +50,7 @@ class LibraryFolders(private val context: Context) {
             if (id in done) continue
             try {
                 if (!known(name, entry.length())) {
-                    onImported(name, DocumentUriImporter.importContentUri(context, entry.uri) ?: continue)
+                    onImported(DocumentUriImporter.importContentUri(context, entry.uri) ?: continue)
                 }
                 prefs.edit().putStringSet(KEY_IMPORTED, done + id).apply()
             } catch (e: CancellationException) {
