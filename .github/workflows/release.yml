@@ -33,14 +33,15 @@ jobs:
           test -n "$app_version"
           test "$tag_version" = "$app_version"
       - name: Build debug-key-signed release APK
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease -PaxiomSplitApks=true
       - name: Prepare release assets and checksums
         shell: bash
         run: |
-          apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
-          test -n "$apk"
           mkdir -p release-assets
-          cp "$apk" "release-assets/Axiom-${GITHUB_REF_NAME}-debug-signed.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "app/build/outputs/apk/release/app-$abi-release.apk" \
+              "release-assets/Axiom-${GITHUB_REF_NAME}-$abi-debug-signed.apk"
+          done
           cd release-assets
           sha256sum *.apk > SHA256SUMS.txt
           printf '%s\n' 'Development build signed with the Android debug key. Not a production-signed APK; updates require this same debug signing key.' > SIGNING.txt
