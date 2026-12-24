@@ -734,6 +734,8 @@ class ReaderViewModel(
 
     private fun actionPage(state: ReaderUiState): Int =
         if (state.activeInkPage == state.currentPage ||
+            (effectiveViewMode(state.settings) == ReaderViewMode.VERTICAL_SCROLL &&
+                state.activeInkPage in 0 until state.totalPages) ||
             (isDoublePageMode(state.settings) && state.secondPageBitmap != null &&
                 state.activeInkPage == state.currentPage + 1)) state.activeInkPage else state.currentPage
 
@@ -741,7 +743,8 @@ class ReaderViewModel(
         val page = actionPage(this)
         return copy(strokes = strokes, activeInkPage = page,
             removedInkStrokes = removedInkStrokes.filter {
-                isStrokeOnPage(it, currentPage) || (isDoublePageMode(settings) &&
+                isStrokeOnPage(it, page) ||
+                    isStrokeOnPage(it, currentPage) || (isDoublePageMode(settings) &&
                     secondPageBitmap != null && isStrokeOnPage(it, currentPage + 1))
             },
             canUndo = strokesOnPage(strokes, page).isNotEmpty(),
