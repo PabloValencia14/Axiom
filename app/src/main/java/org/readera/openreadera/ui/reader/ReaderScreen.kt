@@ -24,6 +24,8 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -744,44 +747,84 @@ fun ReaderScreen(
                     val firstImageBitmap = remember(firstBitmap) { firstBitmap.asImageBitmap() }
                     when (effectiveViewMode) {
                         ReaderViewMode.VERTICAL_SCROLL -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState(), enabled = !movementLocked),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            val listState = rememberLazyListState(
+                                initialFirstVisibleItemIndex = state.currentPage.coerceIn(0, maxOf(0, state.totalPages - 1))
+                            )
+                            LaunchedEffect(state.currentPage) {
+                                if (!listState.isScrollInProgress && listState.firstVisibleItemIndex != state.currentPage) {
+                                    listState.scrollToItem(state.currentPage.coerceIn(0, maxOf(0, state.totalPages - 1)))
+                                }
+                            }
+                            LaunchedEffect(listState) {
+                                snapshotFlow { listState.firstVisibleItemIndex }
+                                    .distinctUntilChanged()
+                                    .collect { visiblePage ->
+                                        if (listState.isScrollInProgress) {
+                                            viewModel.onVerticalScrollPageVisible(visiblePage)
+                                        }
+                                    }
+                            }
+                            LazyColumn(
+                                state = listState,
+                                userScrollEnabled = !movementLocked && zoomScale <= 1.05f,
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = state.settings.marginHorizontalDp.dp)
-                                ) {
-                                    Image(
-                                        bitmap = firstImageBitmap,
-                                        contentDescription = "Página ${state.currentPage + 1}",
-                                        contentScale = ContentScale.Fit,
-                                        filterQuality = FilterQuality.High,
-                                        colorFilter = pageColorFilter,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    StylusInkingLayer(
-                                        modifier = Modifier.matchParentSize(),
-                                        page = state.currentPage,
-                                        savedStrokes = viewModel.strokesForPage(state.currentPage),
-                                        pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage),
-                                        pageTextRange = viewModel.getPageTextRange(state.currentPage),
-                                        pageTextLayout = state.pageText[state.currentPage]?.layout,
-                                        writingMode = state.writingMode,
-                                        inputScale = zoomScale,
-                                        currentTool = state.currentDrawingTool,
-                                        currentColorHex = state.currentStrokeColorHex,
-                                        currentStrokeWidth = state.currentStrokeWidth,
-                                        onStrokeFinished = { viewModel.onStrokeFinished(it) },
-                                        onDeleteStroke = { viewModel.deleteStroke(it) },
-                                        onPageActive = viewModel::setActiveInkPage,
-                                        onCitation = if (state.book?.format?.equals("PDF", true) == true && !isPresenting) ({ citationTarget = it }) else null,
-                                        removedStrokes = viewModel.strokesForRemovedPage(state.currentPage),
-                                        onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
-                                    )
+                                items(count = state.totalPages, key = { it }) { pageIndex ->
+                                    val pageBmp by produceState<android.graphics.Bitmap?>(
+                                        initialValue = if (pageIndex == state.currentPage) firstBitmap else null,
+                                        key1 = pageIndex,
+                                        key2 = state.settings
+                                    ) {
+                                        value = viewModel.renderPageForVerticalScroll(pageIndex)
+                                    }
+                                    val pageRatio = viewModel.getPageAspectRatio(pageIndex)
+                                        .takeIf { it > 0.1f } ?: (1f / 1.4f)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = state.settings.marginHorizontalDp.dp)
+                                            .aspectRatio(pageRatio),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val bmp = pageBmp
+                                        if (bmp != null && !bmp.isRecycled) {
+                                            val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                                            Image(
+                                                bitmap = imgBmp,
+                                                contentDescription = "Página ${pageIndex + 1}",
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.High,
+                                                colorFilter = pageColorFilter,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            StylusInkingLayer(
+                                                modifier = Modifier.matchParentSize(),
+                                                page = pageIndex,
+                                                savedStrokes = viewModel.strokesForPage(pageIndex),
+                                                pageAspectRatio = viewModel.getPageAspectRatio(pageIndex),
+                                                pageTextRange = viewModel.getPageTextRange(pageIndex),
+                                                pageTextLayout = state.pageText[pageIndex]?.layout,
+                                                writingMode = state.writingMode,
+                                                inputScale = zoomScale,
+                                                currentTool = state.currentDrawingTool,
+                                                currentColorHex = state.currentStrokeColorHex,
+                                                currentStrokeWidth = state.currentStrokeWidth,
+                                                onStrokeFinished = { viewModel.onStrokeFinished(it) },
+                                                onDeleteStroke = { viewModel.deleteStroke(it) },
+                                                onPageActive = viewModel::setActiveInkPage,
+                                                onCitation = if (state.book?.format?.equals("PDF", true) == true && !isPresenting) ({ citationTarget = it }) else null,
+                                                removedStrokes = viewModel.strokesForRemovedPage(pageIndex),
+                                                onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

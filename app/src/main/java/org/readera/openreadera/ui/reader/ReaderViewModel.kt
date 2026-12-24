@@ -964,6 +964,39 @@ class ReaderViewModel(
         renderCurrentPageWithFastPreview(_uiState.value.currentPage)
     }
 
+    suspend fun renderPageForVerticalScroll(page: Int): Bitmap? {
+        val currentEngine = engine ?: return null
+        val state = _uiState.value
+        if (page !in 0 until state.totalPages) return null
+        renderCache.get(page)?.let { return it }
+        val options = createRenderOptions(state.settings)
+        val rendered = renderSinglePageToBitmap(page, currentEngine, options, isDouble = false)
+        if (rendered != null) renderCache.put(page, rendered)
+        return rendered
+    }
+
+    fun onVerticalScrollPageVisible(page: Int) {
+        val state = _uiState.value
+        val validPage = page.coerceIn(0, maxOf(0, state.totalPages - 1))
+        if (validPage == state.currentPage) return
+        navigationDirection = if (validPage > state.currentPage) 1 else -1
+        readingSession.flush(pages = 1)
+        val remainingMin = calculateEstimatedTimeRemaining(validPage, state.totalPages)
+        val anchor = state.readingAnchorPage ?: state.currentPage
+        _uiState.update {
+            it.copy(
+                currentPage = validPage,
+                activeInkPage = validPage,
+                currentPageBitmap = renderCache.get(validPage) ?: it.currentPageBitmap,
+                readingAnchorPage = anchor,
+                estimatedMinutesRemaining = remainingMin,
+                canUndo = strokesOnPage(it.strokes, validPage).isNotEmpty(),
+                canRedo = strokesOnPage(redoStack, validPage).isNotEmpty()
+            ).withInkActions()
+        }
+        saveProgressNow(validPage)
+    }
+
     private fun renderCurrentPageWithFastPreview(targetPage: Int) {
         val currentEngine = engine ?: return
         if (renderOptionsJob?.isActive == true) return
