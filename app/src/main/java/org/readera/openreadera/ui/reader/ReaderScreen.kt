@@ -939,7 +939,7 @@ fun ReaderScreen(
                         detectVerticalDragGestures { change, dragAmount ->
                             change.consume()
                             val delta = -dragAmount / 600f
-                            val start = currentSettings.brightness.takeIf { it >= 0f } ?: 0.5f
+                            val start = currentSettings.brightness.takeIf { it >= 0f } ?: systemBrightness(context)
                             val newBrightness = (start + delta).coerceIn(0.1f, 1.0f)
                             viewModel.updateBrightness(newBrightness)
                         }
@@ -1852,3 +1852,9 @@ fun ZoomControlPill(
         }
     }
 }
+
+/** Approximate system brightness (0..1), used as the starting point of the first adjustment. */
+private fun systemBrightness(context: android.content.Context): Float =
+    android.provider.Settings.System.getInt(
+        context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
+    ).div(255f).coerceIn(0.1f, 1f)
