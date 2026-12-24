@@ -363,7 +363,7 @@ fun ReaderScreen(
             width = viewportSize.width,
             height = viewportSize.height
         )
-        if (zoomScale <= 1.05f) {
+        if (zoomScale <= 1.0f) {
             settledZoomScale = 1.0f
         } else {
             delay(100L)
