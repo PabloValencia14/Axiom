@@ -504,7 +504,7 @@ class ReaderViewModel(
                     val optionsContext = currentCoroutineContext()
                     synchronized(currentEngine) {
                         optionsContext.ensureActive()
-                        currentEngine.applyOptions(options).coerceAtLeast(1) to currentEngine.getOutline()
+                        currentEngine.applyOptions(options).coerceAtLeast(1) to currentEngine.getOutline().toList()
                     }
                 }
                 // Navigation while reflow was running still uses the previous page count.
@@ -624,7 +624,7 @@ class ReaderViewModel(
                         activeEngine.applyOptions(options)
                     }
                     val count = maxOf(1, activeEngine.getPageCount())
-                    val outline = activeEngine.getOutline()
+                    val outline = activeEngine.getOutline().toList()
 
                     val targetPage = if (requestedPage >= 0) {
                         requestedPage.coerceIn(0, count - 1).also { requestedPage = -1 }

@@ -22,7 +22,8 @@ class TxtEngine : DocumentEngine {
     private data class TextPage(val start: Int, val end: Int)
 
     private var body: String = ""
-    private val pages = mutableListOf<TextPage>()
+    // Replaced as a whole: the UI reads page ranges while a reflow runs in the background.
+    @Volatile private var pages: List<TextPage> = emptyList()
     private val outlineItems = mutableListOf<OutlineItem>()
     private var docTitle: String = ""
     private val layoutCache = android.util.LruCache<String, StaticLayout>(24)
@@ -66,7 +67,7 @@ class TxtEngine : DocumentEngine {
 
     /** Fills each page with the lines that fit at the current typography, so no text is clipped. */
     private fun paginate() {
-        pages.clear()
+        val newPages = mutableListOf<TextPage>()
         outlineItems.clear()
         val (width, height) = getDimensions()
         val metrics = pageMetrics(height, currentOptions)
@@ -91,12 +92,13 @@ class TxtEngine : DocumentEngine {
                     nextSection = start
                     break
                 }
-                addPage(start, sectionStart + layout.getLineEnd(lastLine))
+                newPages.addPage(start, sectionStart + layout.getLineEnd(lastLine))
                 firstLine = lastLine + 1
             }
             sectionStart = nextSection
         }
-        for (page in pages.indices step 10) {
+        pages = newPages
+        for (page in newPages.indices step 10) {
             outlineItems.add(OutlineItem(title = "Sección ${page / 10 + 1}", page = page, level = 0))
         }
     }
@@ -110,12 +112,12 @@ class TxtEngine : DocumentEngine {
         return if (Character.isLowSurrogate(body[limit])) limit - 1 else limit
     }
 
-    private fun addPage(start: Int, end: Int) {
+    private fun MutableList<TextPage>.addPage(start: Int, end: Int) {
         var first = start
         var last = end
         while (first < last && body[first].isWhitespace()) first++
         while (last > first && body[last - 1].isWhitespace()) last--
-        if (first < last) pages.add(TextPage(first, last))
+        if (first < last) add(TextPage(first, last))
     }
 
     private fun pageText(page: TextPage): String = body.substring(page.start, page.end)
@@ -306,7 +308,7 @@ class TxtEngine : DocumentEngine {
 
     override fun close() {
         body = ""
-        pages.clear()
+        pages = emptyList()
         outlineItems.clear()
         layoutCache.evictAll()
         textLayoutCache.evictAll()
