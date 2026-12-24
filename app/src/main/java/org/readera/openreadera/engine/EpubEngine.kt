@@ -21,6 +21,7 @@ class EpubEngine : DocumentEngine {
         private const val MAX_IMAGE_WIDTH = 1080
         private const val MAX_IMAGE_HEIGHT = 1400
         private const val MAX_IMAGE_ENTRY_BYTES = 12L * 1024 * 1024
+        private const val MAX_TOTAL_IMAGE_BYTES = 24L * 1024 * 1024
         private const val MAX_BOOK_IMAGES = 120
     }
 
@@ -51,6 +52,7 @@ class EpubEngine : DocumentEngine {
     private val pages = mutableListOf<EpubPage>()
     private val outlineItems = mutableListOf<OutlineItem>()
     private val chapterBitmaps = mutableListOf<Bitmap>()
+    private var totalImageBytes = 0L
 
     override fun open(path: String, password: String?): Boolean {
         close()
@@ -212,7 +214,10 @@ class EpubEngine : DocumentEngine {
 
         val chapterDir = if (chapterHref.contains('/')) chapterHref.substringBeforeLast('/') + "/" else ""
         val imageGetter = Html.ImageGetter { source ->
-            if (source.isNullOrBlank() || chapterBitmaps.size >= MAX_BOOK_IMAGES) return@ImageGetter null
+            if (source.isNullOrBlank() ||
+                chapterBitmaps.size >= MAX_BOOK_IMAGES ||
+                totalImageBytes >= MAX_TOTAL_IMAGE_BYTES
+            ) return@ImageGetter null
             val imagePath = resolveZipPath(chapterDir, source.substringBefore('#').substringBefore('?'))
             val imgEntry = zip.getEntry(imagePath) ?: zip.getEntry(imagePath.removePrefix("/")) ?: return@ImageGetter null
             if (imgEntry.size > MAX_IMAGE_ENTRY_BYTES) return@ImageGetter null
@@ -223,7 +228,7 @@ class EpubEngine : DocumentEngine {
                 val srcH = bounds.outHeight
                 if (srcW <= 0 || srcH <= 0) return@ImageGetter null
                 var sample = 1
-                while (srcW / (sample * 2) >= MAX_IMAGE_WIDTH && srcH / (sample * 2) >= MAX_IMAGE_HEIGHT) {
+                while (srcW / sample > MAX_IMAGE_WIDTH || srcH / sample > MAX_IMAGE_HEIGHT) {
                     sample *= 2
                 }
                 val bmp = zip.getInputStream(imgEntry).use { stream ->
@@ -236,6 +241,12 @@ class EpubEngine : DocumentEngine {
                         }
                     )
                 } ?: return@ImageGetter null
+                val bytes = bmp.allocationByteCount.toLong()
+                if (totalImageBytes + bytes > MAX_TOTAL_IMAGE_BYTES) {
+                    bmp.recycle()
+                    return@ImageGetter null
+                }
+                totalImageBytes += bytes
                 chapterBitmaps.add(bmp)
                 val fitScale = minOf(
                     1f,
@@ -644,5 +655,6 @@ class EpubEngine : DocumentEngine {
         outlineItems.clear()
         chapterBitmaps.forEach { if (!it.isRecycled) it.recycle() }
         chapterBitmaps.clear()
+        totalImageBytes = 0L
     }
 }
