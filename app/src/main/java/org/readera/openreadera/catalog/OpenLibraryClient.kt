@@ -87,7 +87,7 @@ class OpenLibraryClient(
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("OpenLibraryClient", "Operation failed: ${e.javaClass.simpleName}")
         }
 
         // 2. Secondary fallback: try openlibrary.org if archive.org returned no results
