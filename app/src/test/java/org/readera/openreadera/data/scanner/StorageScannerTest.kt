@@ -133,19 +133,26 @@ class StorageScannerTest {
     }
 
     @Test
-    fun importedFileRelinksItsMissingBookAndKeepsProgress() = runBlocking {
-        val id = repository.insertBook(Book(title = "Restaurado", filePath = File(root, "viejo/libro.txt").absolutePath,
-            format = "Texto", fileSize = 5, currentPage = 7))
-        repository.addBookmark(Bookmark(bookId = id, page = 7, title = "Nota"))
-        val imported = File(internalRoot, "libro.txt").apply { writeText("texto") }
+    fun importedFileRelinksOnlyTheMissingBookWithTheSameContent() = runBlocking {
+        val original = File(root, "libro.txt").apply { writeText("texto") }
+        scanner.scanStorage()
+        val scanned = repository.getAllBooksList().single()
+        assertNotNull(scanned.sha1)
+        repository.updateProgress(scanned.id, 7, 50f, 14)
+        repository.addBookmark(Bookmark(bookId = scanned.id, page = 7, title = "Nota"))
+        assertTrue(original.delete())
+        val missing = repository.getAllBooksList()
 
-        scanner.indexImportedFile(imported, repository.getBookByIdSync(id))
+        val different = File(internalRoot, "libro.txt").apply { writeText("otros") }
+        assertNotEquals(scanned.id, scanner.indexImportedFile(different, missing).id)
+        assertEquals(original.absolutePath, repository.getBookByIdSync(scanned.id)!!.filePath)
 
-        val book = repository.getAllBooksList().single()
-        assertEquals(id, book.id)
-        assertEquals(imported.absolutePath, book.filePath)
+        val same = File(internalRoot, "libro (1).txt").apply { writeText("texto") }
+        assertEquals(scanned.id, scanner.indexImportedFile(same, missing).id)
+        val book = repository.getBookByIdSync(scanned.id)!!
+        assertEquals(same.absolutePath, book.filePath)
         assertEquals(7, book.currentPage)
-        assertEquals("Nota", repository.getBookmarksForBook(id).first().single().title)
+        assertEquals("Nota", repository.getBookmarksForBook(book.id).first().single().title)
     }
 
     @Test
