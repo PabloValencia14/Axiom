@@ -30,6 +30,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Axiom"
+        android:requestLegacyExternalStorage="true"
         tools:targetApi="35">
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
