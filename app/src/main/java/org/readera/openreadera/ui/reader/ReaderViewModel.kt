@@ -33,6 +33,8 @@ import org.readera.openreadera.engine.*
 import org.readera.openreadera.tts.NaturalTtsPlayer
 import org.readera.openreadera.ui.reader.components.DrawingTool
 import org.readera.openreadera.ui.reader.components.ReaderRenderCache
+import org.readera.openreadera.ui.reader.components.ZoomTile
+import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
 import org.readera.openreadera.ui.reader.components.readerPrefetchPages
 import java.io.File
 import java.util.Locale
@@ -54,6 +56,7 @@ data class ReaderUiState(
     val isControlsVisible: Boolean = false,
     val currentPageBitmap: Bitmap? = null,
     val secondPageBitmap: Bitmap? = null,
+    val zoomTile: ZoomTile? = null,
     val isLoadingPage: Boolean = false,
     val readingAnchorPage: Int? = null,
     val settings: ReaderSettings = ReaderSettings(),
@@ -140,6 +143,8 @@ class ReaderViewModel(
     private var engine: DocumentEngine? = null
     private var activeRenderJob: Job? = null
     private var prefetchJob: Job? = null
+    private var zoomTileJob: Job? = null
+    private var progressDebounceJob: Job? = null
     private var renderOptionsJob: Job? = null
     private var searchJob: Job? = null
     private var ttsStartJob: Job? = null
@@ -273,11 +278,16 @@ class ReaderViewModel(
     private fun invalidateRenderedPages() {
         activeRenderJob?.cancel()
         prefetchJob?.cancel()
+        zoomTileJob?.cancel()
         renderCache.clear()
+        if (_uiState.value.zoomTile != null) {
+            _uiState.update { it.copy(zoomTile = null) }
+        }
     }
     private val statsManager by lazy { ReadingStatsManager(context) }
     private val countedPagesThisSession = mutableSetOf<Int>()
     private var lastPageEnteredAtMs: Long = android.os.SystemClock.elapsedRealtime()
+    private val driveSyncManager by lazy { org.readera.openreadera.sync.GoogleDriveSyncManager(context) }
     private val readingSession = org.readera.openreadera.data.stats.ReadingSession(
         android.os.SystemClock::elapsedRealtime,
         { elapsed, pages -> statsManager.recordReadingTime(elapsed, pages) }
@@ -366,7 +376,6 @@ class ReaderViewModel(
     private var viewportWidth: Int = 0
     private var viewportHeight: Int = 0
     private var currentTargetAspectRatio: Float = 0f
-    private var pdfQualityZoom: Float = 1f
     private var windowedMode: Boolean = false
     private var presentationMode: Boolean = false
 
@@ -415,20 +424,85 @@ class ReaderViewModel(
     }
 
     fun setZoomScale(scale: Float) {
-        val requested = scale.coerceIn(1f, 5f)
-        val nextQuality = when {
-            requested <= 1.25f -> 1f
-            requested <= 1.75f -> 1.5f
-            else -> 2f
+        updateZoomViewport(scale = scale, panOffsetX = 0f, panOffsetY = 0f)
+    }
+
+    fun updateZoomViewport(
+        scale: Float,
+        panOffsetX: Float,
+        panOffsetY: Float,
+        width: Int = viewportWidth,
+        height: Int = viewportHeight
+    ) {
+        val docEngine = engine
+        val state = _uiState.value
+        val clampedScale = scale.coerceIn(1f, ZoomTileGeometry.MAX_ZOOM)
+        val supportsRegion = docEngine is AndroidPdfEngine || docEngine is CbzEngine
+        if (!supportsRegion || clampedScale < ZoomTileGeometry.MIN_TILE_ZOOM || isDoublePageMode(state.settings)) {
+            zoomTileJob?.cancel()
+            if (state.zoomTile != null) _uiState.update { it.copy(zoomTile = null) }
+            return
         }
-        if (engine !is AndroidPdfEngine || nextQuality == pdfQualityZoom) return
-        pdfQualityZoom = nextQuality
-        val visible = _uiState.value
-        val step = if (isDoublePageMode(visible.settings)) 2 else 1
-        for (page in visible.currentPage until minOf(visible.currentPage + step, visible.totalPages)) {
-            renderCache.removePage(page)
+        val page = state.currentPage
+        val aspect = getPageAspectRatio(page).takeIf { it > 0f }
+            ?: state.currentPageBitmap?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
+            ?: return
+        val spec = ZoomTileGeometry.computeTileSpec(
+            viewportWidth = width,
+            viewportHeight = height,
+            pageAspectRatio = aspect,
+            zoomScale = clampedScale,
+            panOffsetX = panOffsetX,
+            panOffsetY = panOffsetY
+        ) ?: return
+        state.zoomTile?.let { existing ->
+            if (ZoomTileGeometry.tileCovers(existing, page, clampedScale, spec)) return
         }
-        renderCurrentPage()
+        val options = createRenderOptions(state.settings)
+        zoomTileJob?.cancel()
+        zoomTileJob = viewModelScope.launch {
+            delay(90L)
+            val bitmap = withContext(Dispatchers.IO) {
+                val renderContext = currentCoroutineContext()
+                var allocated: Bitmap? = null
+                try {
+                    renderContext.ensureActive()
+                    val tileBitmap = Bitmap.createBitmap(
+                        spec.bitmapWidth,
+                        spec.bitmapHeight,
+                        Bitmap.Config.ARGB_8888
+                    ).apply { density = 480 }
+                    allocated = tileBitmap
+                    val regionOptions = if (docEngine is AndroidPdfEngine) options.copy(
+                        zoom = clampedScale,
+                        nightMode = false,
+                        oledMode = false,
+                        twilightMode = false,
+                        consoleMode = false
+                    ) else options.copy(zoom = clampedScale)
+                    val ok = docEngine.renderPageRegion(page, spec.renderRegion, tileBitmap, regionOptions)
+                    renderContext.ensureActive()
+                    if (ok) tileBitmap else {
+                        tileBitmap.recycle()
+                        null
+                    }
+                } catch (cancelled: CancellationException) {
+                    allocated?.recycle()
+                    throw cancelled
+                } catch (e: Exception) {
+                    allocated?.recycle()
+                    Log.w(TAG, "Error rendering zoom tile for page $page", e)
+                    null
+                }
+            } ?: return@launch
+            if (engine === docEngine && _uiState.value.currentPage == page) {
+                _uiState.update {
+                    it.copy(zoomTile = ZoomTile(page, spec.renderRegion, clampedScale, bitmap))
+                }
+            } else {
+                bitmap.recycle()
+            }
+        }
     }
 
     private fun getTargetAspectRatioForMode(viewMode: ReaderViewMode, width: Int, height: Int): Float {
@@ -738,6 +812,8 @@ class ReaderViewModel(
 
     private fun actionPage(state: ReaderUiState): Int =
         if (state.activeInkPage == state.currentPage ||
+            (effectiveViewMode(state.settings) == ReaderViewMode.VERTICAL_SCROLL &&
+                state.activeInkPage in 0 until state.totalPages) ||
             (isDoublePageMode(state.settings) && state.secondPageBitmap != null &&
                 state.activeInkPage == state.currentPage + 1)) state.activeInkPage else state.currentPage
 
@@ -745,7 +821,8 @@ class ReaderViewModel(
         val page = actionPage(this)
         return copy(strokes = strokes, activeInkPage = page,
             removedInkStrokes = removedInkStrokes.filter {
-                isStrokeOnPage(it, currentPage) || (isDoublePageMode(settings) &&
+                isStrokeOnPage(it, page) ||
+                    isStrokeOnPage(it, currentPage) || (isDoublePageMode(settings) &&
                     secondPageBitmap != null && isStrokeOnPage(it, currentPage + 1))
             },
             canUndo = strokesOnPage(strokes, page).isNotEmpty(),
@@ -850,8 +927,8 @@ class ReaderViewModel(
 
         // 1. Cancel previous in-flight jobs immediately so rapid taps never queue or stall
         activeRenderJob?.cancel()
-
         prefetchJob?.cancel()
+        zoomTileJob?.cancel()
 
         // 2. Check Tier 1 (High-Res Cache) for instantaneous 0ms crisp display
         val highFirst = renderCache.get(validPage)
@@ -865,6 +942,7 @@ class ReaderViewModel(
                     activeInkPage = validPage,
                     currentPageBitmap = highFirst,
                     secondPageBitmap = highSecond,
+                    zoomTile = null,
                     isLoadingPage = false,
                     error = null,
                     readingAnchorPage = anchor,
@@ -890,6 +968,7 @@ class ReaderViewModel(
                     activeInkPage = validPage,
                     currentPageBitmap = prevFirst,
                     secondPageBitmap = prevSecond,
+                    zoomTile = null,
                     isLoadingPage = false,
                     error = null,
                     readingAnchorPage = anchor,
@@ -911,6 +990,7 @@ class ReaderViewModel(
                 activeInkPage = validPage,
                 currentPageBitmap = null,
                 secondPageBitmap = null,
+                zoomTile = null,
                 error = null,
                 isLoadingPage = true,
                 readingAnchorPage = anchor,
@@ -934,7 +1014,7 @@ class ReaderViewModel(
         for (write in progressQueue) write()
     }
 
-    fun saveProgressNow(page: Int = _uiState.value.currentPage) {
+    fun saveProgressNow(page: Int = _uiState.value.currentPage, immediate: Boolean = false) {
         val total = _uiState.value.totalPages
         val book = _uiState.value.book
         val bookTotal = book?.totalPages ?: 1
@@ -959,23 +1039,64 @@ class ReaderViewModel(
             )
         }
 
-        progressQueue.trySend {
+        val writeAction: suspend () -> Unit = {
             awaitDrawingMutations()
             try {
                 repository.updateProgress(bookId, page, progress, effectiveTotal)
                 Log.d(TAG, "Reading progress saved immediately: bookId=$bookId, page=$page, total=$effectiveTotal ($progress%)")
-                val syncManager = org.readera.openreadera.sync.GoogleDriveSyncManager(context)
-                if (syncManager.isDriveConnected() && syncManager.isAutoSyncEnabled) {
-                    syncManager.triggerImmediateBackgroundSync()
+                if (driveSyncManager.isDriveConnected() && driveSyncManager.isAutoSyncEnabled) {
+                    driveSyncManager.triggerImmediateBackgroundSync()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error saving reading progress for book $bookId", e)
+            }
+        }
+        progressDebounceJob?.cancel()
+        if (immediate) {
+            progressQueue.trySend(writeAction)
+        } else {
+            progressDebounceJob = viewModelScope.launch {
+                delay(300L)
+                progressQueue.trySend(writeAction)
             }
         }
     }
 
     fun renderCurrentPage() {
         renderCurrentPageWithFastPreview(_uiState.value.currentPage)
+    }
+
+    suspend fun renderPageForVerticalScroll(page: Int): Bitmap? {
+        val currentEngine = engine ?: return null
+        val state = _uiState.value
+        if (page !in 0 until state.totalPages) return null
+        renderCache.get(page)?.let { return it }
+        val options = createRenderOptions(state.settings)
+        val rendered = renderSinglePageToBitmap(page, currentEngine, options, isDouble = false)
+        if (rendered != null) renderCache.put(page, rendered)
+        return rendered
+    }
+
+    fun onVerticalScrollPageVisible(page: Int) {
+        val state = _uiState.value
+        val validPage = page.coerceIn(0, maxOf(0, state.totalPages - 1))
+        if (validPage == state.currentPage) return
+        navigationDirection = if (validPage > state.currentPage) 1 else -1
+        readingSession.flush(pages = 1)
+        val remainingMin = calculateEstimatedTimeRemaining(validPage, state.totalPages)
+        val anchor = state.readingAnchorPage ?: state.currentPage
+        _uiState.update {
+            it.copy(
+                currentPage = validPage,
+                activeInkPage = validPage,
+                currentPageBitmap = renderCache.get(validPage) ?: it.currentPageBitmap,
+                readingAnchorPage = anchor,
+                estimatedMinutesRemaining = remainingMin,
+                canUndo = strokesOnPage(it.strokes, validPage).isNotEmpty(),
+                canRedo = strokesOnPage(redoStack, validPage).isNotEmpty()
+            ).withInkActions()
+        }
+        saveProgressNow(validPage)
     }
 
     private fun renderCurrentPageWithFastPreview(targetPage: Int) {
@@ -1039,6 +1160,8 @@ class ReaderViewModel(
         val options = createRenderOptions(state.settings)
         // Publish on Main after cancellable IO; never let obsolete work repopulate the cache.
         prefetchJob = viewModelScope.launch {
+            // Brief grace period avoids blocking PdfRenderer's native lock during rapid page flipping.
+            delay(120L)
             // First make every nearby page available quickly at preview resolution.
             for (page in pages) {
                 ensureActive()
@@ -1048,14 +1171,12 @@ class ReaderViewModel(
                 if (bitmap != null) renderCache.put(page, bitmap, preview = true)
             }
             // Then sharpen the next spread and its reverse neighbour while budget remains.
-            if (pdfQualityZoom < 2f) {
-                for (offset in intArrayOf(step * navigationDirection, -step * navigationDirection)) {
-                    for (page in centerPage + offset until centerPage + offset + step) {
-                        if (page !in 0 until state.totalPages || renderCache.get(page) != null) continue
-                        ensureActive()
-                        val bitmap = renderSinglePageToBitmap(page, currentEngine, options, isDouble, isPrefetch = true)
-                        if (bitmap != null) renderCache.put(page, bitmap)
-                    }
+            for (offset in intArrayOf(step * navigationDirection, -step * navigationDirection)) {
+                for (page in centerPage + offset until centerPage + offset + step) {
+                    if (page !in 0 until state.totalPages || renderCache.get(page) != null) continue
+                    ensureActive()
+                    val bitmap = renderSinglePageToBitmap(page, currentEngine, options, isDouble, isPrefetch = true)
+                    if (bitmap != null) renderCache.put(page, bitmap)
                 }
             }
         }
@@ -1088,10 +1209,13 @@ class ReaderViewModel(
                     val pageSlotHeight = if (viewportHeight > 0) viewportHeight.toFloat() else pageSlotWidth
                     val fitWidth = minOf(pageSlotWidth, pageSlotHeight / aspectRatio.coerceAtLeast(0.01f))
                     val maxWidth = if (isDouble) 1600 else 2400
-                    val qualityFactor = if (pdfQualityZoom > 1f) pdfQualityZoom.coerceAtMost(1.15f) else 1f
-                    ceil(fitWidth.coerceAtMost(maxWidth.toFloat()) * qualityFactor).toInt()
+                    ceil(fitWidth.coerceAtMost(maxWidth.toFloat())).toInt().coerceAtLeast(1)
                 } else {
-                    if (isDouble) 1600 else 2400
+                    val availableWidth = if (viewportWidth > 0) viewportWidth else if (isDouble) 3200 else 2400
+                    val slotWidth = if (isDouble) availableWidth / 2 else availableWidth
+                    val minWidth = if (isDouble) 480 else 720
+                    val maxWidth = if (isDouble) 1600 else 2400
+                    slotWidth.coerceIn(minWidth, maxWidth)
                 }
                 val naturalHeight = (baseWidth * aspectRatio).toInt().coerceAtLeast(1)
                 val maxHeight = if (isPreview) 3000 else 8000
@@ -1110,7 +1234,7 @@ class ReaderViewModel(
                 }
                 allocated = bitmap
                 val renderOptions = if (docEngine is AndroidPdfEngine) options.copy(
-                    zoom = pdfQualityZoom, nightMode = false, oledMode = false,
+                    zoom = 1f, nightMode = false, oledMode = false,
                     twilightMode = false, consoleMode = false
                 ) else options
                 val success = docEngine.renderPage(page, bitmap, renderOptions)
@@ -1523,11 +1647,12 @@ class ReaderViewModel(
     override fun onCleared() {
         setReadingActive(false)
         ttsSleepTimer.cancel()
-        saveProgressNow()
+        saveProgressNow(immediate = true)
         progressQueue.close()
         super.onCleared()
         activeRenderJob?.cancel()
         prefetchJob?.cancel()
+        zoomTileJob?.cancel()
         renderOptionsJob?.cancel()
         ttsStartJob?.cancel()
         invalidatePageText()
@@ -1537,7 +1662,7 @@ class ReaderViewModel(
         pageAspectRatios.clear()
         redoStack.clear()
         // Drop the ViewModel's references without recycling: Compose may still be drawing a frame.
-        _uiState.update { it.copy(currentPageBitmap = null, secondPageBitmap = null, pageText = emptyMap()) }
+        _uiState.update { it.copy(currentPageBitmap = null, secondPageBitmap = null, zoomTile = null, pageText = emptyMap()) }
         val closingEngine = engine
         engine = null
         persistentScope.launch(Dispatchers.IO) {

@@ -1,7 +1,9 @@
 package org.readera.openreadera.engine
 
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.text.LineBreaker
 import android.graphics.*
+import android.text.Html
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -16,6 +18,11 @@ class EpubEngine : DocumentEngine {
 
     companion object {
         private const val TAG = "EpubEngine"
+        private const val MAX_IMAGE_WIDTH = 1080
+        private const val MAX_IMAGE_HEIGHT = 1400
+        private const val MAX_IMAGE_ENTRY_BYTES = 12L * 1024 * 1024
+        private const val MAX_TOTAL_IMAGE_BYTES = 24L * 1024 * 1024
+        private const val MAX_BOOK_IMAGES = 120
     }
 
     override val isAvailable: Boolean = true
@@ -25,7 +32,8 @@ class EpubEngine : DocumentEngine {
         val id: String,
         val href: String,
         val title: String,
-        val cleanText: String
+        val cleanText: String,
+        val styledText: Spanned = SpannableStringBuilder(cleanText)
     )
 
     data class EpubPage(
@@ -43,6 +51,8 @@ class EpubEngine : DocumentEngine {
     private val chapters = mutableListOf<Chapter>()
     private val pages = mutableListOf<EpubPage>()
     private val outlineItems = mutableListOf<OutlineItem>()
+    private val chapterBitmaps = mutableListOf<Bitmap>()
+    private var totalImageBytes = 0L
 
     override fun open(path: String, password: String?): Boolean {
         close()
@@ -150,7 +160,8 @@ class EpubEngine : DocumentEngine {
 
             val entry = zip.getEntry(fullHref) ?: zip.getEntry(fullHref.removePrefix("/")) ?: continue
             val rawHtml = budget.readText(zip, entry)
-            val cleanText = htmlToCleanText(rawHtml)
+            val styledText = htmlToStyledText(rawHtml, fullHref, zip)
+            val cleanText = styledText.toString()
 
             if (cleanText.isBlank()) continue
             budget.retainText(cleanText)
@@ -162,7 +173,8 @@ class EpubEngine : DocumentEngine {
                     id = idref,
                     href = fullHref,
                     title = chapterTitle,
-                    cleanText = cleanText
+                    cleanText = cleanText,
+                    styledText = styledText
                 )
             )
             chapterIndex++
@@ -190,81 +202,111 @@ class EpubEngine : DocumentEngine {
         return resolved.joinToString("/")
     }
 
-    private fun htmlToCleanText(html: String): String {
-        val noScripts = html
-            .replace(Regex("""<script[^>]*>.*?</script>""", RegexOption.DOT_MATCHES_ALL), "")
-            .replace(Regex("""<style[^>]*>.*?</style>""", RegexOption.DOT_MATCHES_ALL), "")
-            .replace(Regex("""<head[^>]*>.*?</head>""", RegexOption.DOT_MATCHES_ALL), "")
+    private fun htmlToStyledText(html: String, chapterHref: String, zip: ZipFile): Spanned {
+        val sanitized = html
+            .replace(Regex("""<script[^>]*>.*?</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
+            .replace(Regex("""<style[^>]*>.*?</style>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
+            .replace(Regex("""<head[^>]*>.*?</head>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
             .replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(
+                Regex("""<image\b[^>]*?(?:xlink:href|href)\s*=\s*["']([^"']+)["'][^>]*?/?>""", RegexOption.IGNORE_CASE)
+            ) { match -> """<img src="${match.groupValues[1]}"/>""" }
 
-        // Replace block tags with double newlines
-        val withBlocks = noScripts
-            .replace(Regex("""</?(?:p|div|section|article|blockquote|header|nav|footer)[^>]*>""", RegexOption.IGNORE_CASE), "\n\n")
-            .replace(Regex("""<h[1-6][^>]*>(.*?)</h[1-6]>""", RegexOption.IGNORE_CASE)) { "\n\n${it.groupValues[1]}\n\n" }
-            .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
-            .replace(Regex("""</?(?:tr|li)[^>]*>""", RegexOption.IGNORE_CASE), "\n")
-            .replace(Regex("""</?(?:td|th)[^>]*>""", RegexOption.IGNORE_CASE), "   ")
-            .replace(Regex("""<hr\s*/?>""", RegexOption.IGNORE_CASE), "\n\n---\n\n")
-            // Replace any other tags (inline like <span>, <a>, <i>, <b>) with a single space to avoid word-joining
-            .replace(Regex("""<[^>]+>"""), " ")
-
-        // Decode HTML entities
-        val decoded = withBlocks
-            .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&#8212;", "—")
-            .replace("&mdash;", "—")
-            .replace("&#8211;", "–")
-            .replace("&ndash;", "–")
-            .replace("&#8220;", "“")
-            .replace("&ldquo;", "“")
-            .replace("&#8221;", "”")
-            .replace("&rdquo;", "”")
-            .replace("&#8216;", "‘")
-            .replace("&lsquo;", "‘")
-            .replace("&#8217;", "’")
-            .replace("&rsquo;", "’")
-            .replace("&#8230;", "…")
-            .replace("&hellip;", "…")
-            .replace(Regex("""&#(\d+);""")) { match ->
-                val code = match.groupValues[1].toIntOrNull()
-                if (code != null && code in 32..65535) code.toChar().toString() else " "
-            }
-            .replace(Regex("""&#x([0-9a-fA-F]+);""")) { match ->
-                val code = match.groupValues[1].toIntOrNull(16)
-                if (code != null && code in 32..65535) code.toChar().toString() else " "
-            }
-
-        // Split into paragraphs by multiple newlines
-        val paragraphs = decoded.split(Regex("""\n{2,}"""))
-        val cleanParagraphs = mutableListOf<String>()
-
-        for (para in paragraphs) {
-            // Inside each paragraph, collapse internal whitespace (\r, \n, \t, spaces) into a single space
-            val trimmedPara = para.replace(Regex("""\s+"""), " ").trim()
-            if (trimmedPara.isNotEmpty()) {
-                cleanParagraphs.add(trimmedPara)
+        val chapterDir = if (chapterHref.contains('/')) chapterHref.substringBeforeLast('/') + "/" else ""
+        val imageGetter = Html.ImageGetter { source ->
+            if (source.isNullOrBlank() ||
+                chapterBitmaps.size >= MAX_BOOK_IMAGES ||
+                totalImageBytes >= MAX_TOTAL_IMAGE_BYTES
+            ) return@ImageGetter null
+            val imagePath = resolveZipPath(chapterDir, source.substringBefore('#').substringBefore('?'))
+            val imgEntry = zip.getEntry(imagePath) ?: zip.getEntry(imagePath.removePrefix("/")) ?: return@ImageGetter null
+            if (imgEntry.size > MAX_IMAGE_ENTRY_BYTES) return@ImageGetter null
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                zip.getInputStream(imgEntry).use { BitmapFactory.decodeStream(it, null, bounds) }
+                val srcW = bounds.outWidth
+                val srcH = bounds.outHeight
+                if (srcW <= 0 || srcH <= 0) return@ImageGetter null
+                var sample = 1
+                while (srcW / sample > MAX_IMAGE_WIDTH || srcH / sample > MAX_IMAGE_HEIGHT) {
+                    sample *= 2
+                }
+                val bmp = zip.getInputStream(imgEntry).use { stream ->
+                    BitmapFactory.decodeStream(
+                        stream,
+                        null,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                    )
+                } ?: return@ImageGetter null
+                val bytes = bmp.allocationByteCount.toLong()
+                if (totalImageBytes + bytes > MAX_TOTAL_IMAGE_BYTES) {
+                    bmp.recycle()
+                    return@ImageGetter null
+                }
+                totalImageBytes += bytes
+                chapterBitmaps.add(bmp)
+                val fitScale = minOf(
+                    1f,
+                    MAX_IMAGE_WIDTH.toFloat() / bmp.width.coerceAtLeast(1),
+                    MAX_IMAGE_HEIGHT.toFloat() / bmp.height.coerceAtLeast(1)
+                )
+                val drawW = (bmp.width * fitScale).toInt().coerceAtLeast(1)
+                val drawH = (bmp.height * fitScale).toInt().coerceAtLeast(1)
+                @Suppress("DEPRECATION")
+                BitmapDrawable(bmp).apply { setBounds(0, 0, drawW, drawH) }
+            } catch (_: Exception) {
+                null
             }
         }
 
-        return cleanParagraphs.joinToString("\n\n")
+        val parsed = Html.fromHtml(sanitized, Html.FROM_HTML_MODE_LEGACY, imageGetter, null)
+        return normalizeSpannedWhitespace(parsed)
+    }
+
+    private fun normalizeSpannedWhitespace(spanned: Spanned): Spanned {
+        val builder = SpannableStringBuilder(spanned)
+        // Trim leading/trailing whitespace while keeping spans aligned.
+        var start = 0
+        while (start < builder.length && builder[start].isWhitespace()) start++
+        if (start > 0) builder.delete(0, start)
+        var end = builder.length
+        while (end > 0 && builder[end - 1].isWhitespace()) end--
+        if (end < builder.length) builder.delete(end, builder.length)
+
+        // Collapse 3+ consecutive newlines down to a double newline paragraph break.
+        var i = 0
+        var consecutiveNewlines = 0
+        while (i < builder.length) {
+            if (builder[i] == '\n') {
+                consecutiveNewlines++
+                if (consecutiveNewlines > 2) {
+                    builder.delete(i, i + 1)
+                    continue
+                }
+            } else if (builder[i] != '\r') {
+                consecutiveNewlines = 0
+            }
+            i++
+        }
+        return builder
     }
 
     private fun extractChapterHeading(html: String, chapterIdx: Int): String {
-        val hMatch = Regex("""<h[1-4][^>]*>(.*?)</h[1-4]>""", RegexOption.DOT_MATCHES_ALL).find(html)
+        val hMatch = Regex("""<h[1-4][^>]*>(.*?)</h[1-4]>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)
         if (hMatch != null) {
-            val title = hMatch.groupValues[1].replace(Regex("""<[^>]+>"""), " ").replace(Regex("""\s+"""), " ").trim()
+            val title = Html.fromHtml(hMatch.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
+                .replace(Regex("""\s+"""), " ").trim()
             if (title.isNotEmpty() && title.length < 80 && !title.contains("Project Gutenberg", true)) {
                 return title
             }
         }
-        val pMatch = Regex("""<p[^>]*class="[^"]*(?:chapter|title|heading)[^"]*"[^>]*>(.*?)</p>""", RegexOption.DOT_MATCHES_ALL).find(html)
+        val pMatch = Regex("""<p[^>]*class="[^"]*(?:chapter|title|heading)[^"]*"[^>]*>(.*?)</p>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)
         if (pMatch != null) {
-            val title = pMatch.groupValues[1].replace(Regex("""<[^>]+>"""), " ").replace(Regex("""\s+"""), " ").trim()
+            val title = Html.fromHtml(pMatch.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
+                .replace(Regex("""\s+"""), " ").trim()
             if (title.isNotEmpty() && title.length < 80 && !title.contains("Project Gutenberg", true)) {
                 return title
             }
@@ -338,13 +380,14 @@ class EpubEngine : DocumentEngine {
         var pageNum = 0
         for ((chIdx, chapter) in chapters.withIndex()) {
             val text = chapter.cleanText
+            val styled = chapter.styledText
             if (text.isBlank()) continue
 
             try {
                 val fullLayout = StaticLayout.Builder.obtain(
-                    text,
+                    styled,
                     0,
-                    text.length,
+                    styled.length,
                     textPaint,
                     contentWidth
                 )
@@ -400,6 +443,13 @@ class EpubEngine : DocumentEngine {
         val start = page.startOffset.coerceIn(0, chapter.cleanText.length)
         val end = page.endOffset.coerceIn(start, chapter.cleanText.length)
         return chapter.cleanText.substring(start, end)
+    }
+
+    private fun pageStyledText(page: EpubPage): CharSequence {
+        val chapter = chapters.getOrNull(page.chapterIndex) ?: return ""
+        val start = page.startOffset.coerceIn(0, chapter.styledText.length)
+        val end = page.endOffset.coerceIn(start, chapter.styledText.length)
+        return chapter.styledText.subSequence(start, end)
     }
 
     override fun getPageCount(): Int = maxOf(1, pages.size)
@@ -531,8 +581,8 @@ class EpubEngine : DocumentEngine {
                 if (options.fontBold) Typeface.BOLD else Typeface.NORMAL
             )
         }
-        val text = pageText(page)
-        val displayText: CharSequence = if (options.bionicReading) applyBionicReading(text) else text
+        val styled = pageStyledText(page)
+        val displayText: CharSequence = if (options.bionicReading) applyBionicReading(styled) else styled
         val contentWidth = maxOf(200, (width - (marginX * 2)).toInt())
         return StaticLayout.Builder.obtain(displayText, 0, displayText.length, textPaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
@@ -568,10 +618,11 @@ class EpubEngine : DocumentEngine {
         return results
     }
 
-    private fun applyBionicReading(text: String): CharSequence {
+    private fun applyBionicReading(text: CharSequence): CharSequence {
         val spannable = SpannableStringBuilder(text)
+        val plain = text.toString()
         val wordRegex = Regex("""\b\w+\b""")
-        for (match in wordRegex.findAll(text)) {
+        for (match in wordRegex.findAll(plain)) {
             val word = match.value
             val start = match.range.first
             val boldLen = when (word.length) {
@@ -602,5 +653,8 @@ class EpubEngine : DocumentEngine {
         chapters.clear()
         pages.clear()
         outlineItems.clear()
+        chapterBitmaps.forEach { if (!it.isRecycled) it.recycle() }
+        chapterBitmaps.clear()
+        totalImageBytes = 0L
     }
 }

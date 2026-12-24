@@ -157,12 +157,10 @@ class StorageScanner(
 
             val knownFiles = booksByPath.values.filter { it.isTrash || File(it.filePath).exists() }
                 .mapTo(HashSet()) { File(it.filePath).name to it.fileSize }
-            val missingBooks = booksByPath.values.filter { !it.isTrash && !File(it.filePath).exists() }
-                .associateBy { File(it.filePath).name to it.fileSize }.toMutableMap()
-            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { name, file ->
-                val missing = missingBooks.remove(name to file.length())
-                if (missing != null) booksByPath.remove(missing.filePath)
-                val book = indexImportedFile(file, missing)
+            val missingBooks = booksByPath.values.filter { !it.isTrash && !File(it.filePath).exists() }.toMutableList()
+            libraryFolders.importNew(SUPPORTED_EXTENSIONS, known = { name, size -> (name to size) in knownFiles }) { file ->
+                val book = indexImportedFile(file, missingBooks)
+                booksByPath.values.removeAll { it.id == book.id }
                 booksByPath[book.filePath] = book
             }
 
@@ -443,9 +441,14 @@ class StorageScanner(
         classifyBook(savedBook)
     }
 
-    /** Relinks [missing], a library entry whose file is gone, so its progress and notes are kept. */
-    internal suspend fun indexImportedFile(file: File, missing: Book?): Book {
-        if (missing == null) return indexedBook(file).let { it.copy(id = repository.insertBook(it)) }
+    /** Relinks the entry of [missingBooks] with identical content, so its progress and notes are kept. */
+    internal suspend fun indexImportedFile(file: File, missingBooks: MutableList<Book>): Book {
+        val sameSize = missingBooks.filter { it.fileSize == file.length() && !it.sha1.isNullOrBlank() }
+        val sha1 = if (sameSize.isEmpty()) null else coverExtractor.computeSha1(file)
+        val sameContent = sameSize.filter { it.sha1.equals(sha1, ignoreCase = true) }
+        val missing = sameContent.firstOrNull { File(it.filePath).name == file.name } ?: sameContent.firstOrNull()
+            ?: return indexedBook(file).let { it.copy(id = repository.insertBook(it)) }
+        missingBooks.remove(missing)
         repository.updateFilePath(missing.id, file.absolutePath)
         return missing.copy(filePath = file.absolutePath)
     }
