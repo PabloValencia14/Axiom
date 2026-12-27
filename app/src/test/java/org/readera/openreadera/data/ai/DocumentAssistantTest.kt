@@ -136,6 +136,13 @@ class DocumentAssistantTest {
         assertTrue(sent.sumOf { it.content.length } <= 65_536)
     }
 
+    @Test fun `OpenRouter receives the recognized text of a scanned current page`() = runBlocking {
+        var sent = emptyList<OpenRouterMessage>()
+        val document = FakeDocument(listOf("", "Texto incrustado"), scanned = "Texto reconocido")
+        DocumentAssistant(document, client) { sent = it; "ok" }.answerWithOpenRouter(emptyList(), AiQuestion("Explica"), {}, {})
+        assertTrue(sent.any { "Texto reconocido" in it.content && "Texto incrustado" in it.content })
+    }
+
     private suspend fun failure(): AiErrorKind? = try {
         assistant(FakeDocument(listOf("x"))).answerWithChatGpt(model, emptyList(), AiQuestion("?"), {}, {})
         fail("Expected a failure")
@@ -164,13 +171,13 @@ class DocumentAssistantTest {
     private fun event(data: String) = "event: x\ndata: $data\n\n"
     private fun sse(vararg events: String) = events.joinToString("", transform = ::event) + event("""{"type":"response.completed","response":{}}""")
 
-    private class FakeDocument(private val pages: List<String>) : AiDocument {
+    private class FakeDocument(private val pages: List<String>, private val scanned: String = "") : AiDocument {
         override val title = "Prueba"
         override val author = ""
         override val pageCount = pages.size
         override val currentPage = 0
         override suspend fun embeddedText(page: Int) = pages[page]
-        override suspend fun readableText(page: Int) = pages[page]
+        override suspend fun readableText(page: Int) = pages[page].ifBlank { scanned }
         override suspend fun pageJpeg(page: Int) = byteArrayOf(1, 2, 3)
         override suspend fun outline() = emptyList<AiOutlineEntry>()
         override fun annotations() = emptyList<AiAnnotation>()

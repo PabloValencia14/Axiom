@@ -200,7 +200,10 @@ class DocumentAssistant(
         append("Título: ").append(document.title.take(200)).append(". Páginas: ").append(document.pageCount)
         append(". El usuario está en la página ").append(document.currentPage + 1).append(".\n")
         if (loaded.chars in 1..OPEN_ROUTER_CONTEXT_CHARS) {
-            loaded.pages.forEachIndexed { page, text -> appendPage(page, text) }
+            loaded.pages.forEachIndexed { page, text ->
+                val scanned = page == document.currentPage && text.isBlank()
+                appendPage(page, if (scanned) document.readableText(page).take(OPEN_ROUTER_PAGE_CHARS) else text)
+            }
             return@buildString
         }
         append("Solo recibes una parte del documento; dilo si no basta para responder.\n")
