@@ -196,42 +196,6 @@ class PdfDocumentEditor(context: Context) {
         }
     }
 
-    suspend fun extractDocumentText(input: File, maxChars: Int): String = withContext(Dispatchers.IO) {
-        require(maxChars >= 0) { "maxChars must not be negative" }
-        load(input).use { document ->
-            document.ignoreDisplayRotationForText()
-            val result = StringBuilder(minOf(maxChars, 8_192))
-            for (pageIndex in 0 until document.numberOfPages) {
-                if (result.length >= maxChars) break
-                val pageText = extractPageTextBounded(document, pageIndex, maxChars - result.length)
-                if (pageText.isBlank()) continue
-                if (result.isNotEmpty()) {
-                    result.append("\n\n".take(maxChars - result.length))
-                }
-                result.append(pageText.take(maxChars - result.length))
-            }
-            result.toString()
-        }
-    }
-
-    private fun extractPageTextBounded(document: PDDocument, pageIndex: Int, maxChars: Int): String {
-        val result = StringBuilder(minOf(maxChars, 8_192))
-        val boundedWriter = object : Writer() {
-            override fun write(buffer: CharArray, offset: Int, length: Int) {
-                val remaining = maxChars - result.length
-                if (remaining > 0) result.append(buffer, offset, minOf(length, remaining))
-            }
-
-            override fun flush() = Unit
-            override fun close() = Unit
-        }
-        PDFTextStripper().apply {
-            startPage = pageIndex + 1
-            endPage = pageIndex + 1
-        }.writeText(document, boundedWriter)
-        return result.toString()
-    }
-
     fun writeAllPageTextBlocking(input: File, writer: Writer) {
         check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             "PDF text export must run off the main thread"

@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ fun TextHighlightSelectionBar(
     onCreateQuoteCard: () -> Unit,
     onShowDictionary: ((String) -> Unit)? = null,
     onTranslate: ((String) -> Unit)? = null,
+    onAskAssistant: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -60,7 +63,7 @@ fun TextHighlightSelectionBar(
                 .wrapContentWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -163,6 +166,19 @@ fun TextHighlightSelectionBar(
                             Icons.Default.Translate,
                             contentDescription = "Traducir texto",
                             tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+
+                if (onAskAssistant != null) {
+                    IconButton(
+                        onClick = { onAskAssistant(selectedText) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = "Preguntar al asistente",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

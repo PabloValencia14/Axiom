@@ -214,13 +214,13 @@ fun OpenRouterSettingsCard(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Asistente IA (OpenRouter)",
+                            text = "OpenRouter",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Consultas, resúmenes y traducción de PDF",
+                            text = "Alternativa gratuita con clave API",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -291,7 +291,7 @@ fun OpenRouterSettingsCard(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "La clave se cifra con Android Keystore en este dispositivo y nunca se muestra tras guardarla. El texto del PDF solo se envía a OpenRouter cuando confirmas una acción de IA.",
+                        text = "La clave se cifra con Android Keystore en este dispositivo y nunca se muestra tras guardarla. Axiom pide permiso antes de enviar texto de cada documento.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

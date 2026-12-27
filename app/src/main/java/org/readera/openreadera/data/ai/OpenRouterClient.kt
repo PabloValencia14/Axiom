@@ -9,7 +9,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readera.openreadera.data.security.OpenRouterKeyStore
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -40,7 +39,7 @@ class OpenRouterClient(private val keyStore: OpenRouterKeyStore) {
             .put("messages", jsonMessages)
             .toString()
         require(payload.length <= MAX_REQUEST_CHARS) { "Request is too large" }
-        val key = keyStore.get() ?: throw IllegalStateException("Configure an OpenRouter API key first")
+        val key = keyStore.get() ?: throw AiException(AiErrorKind.NOT_CONFIGURED, "Configure an OpenRouter API key first")
         val request = Request.Builder()
             .url(ENDPOINT)
             .header("Authorization", "Bearer $key")
@@ -48,23 +47,17 @@ class OpenRouterClient(private val keyStore: OpenRouterKeyStore) {
             .header("X-Title", APP_TITLE)
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        httpClient.newCall(request).execute().use { response ->
-            if (response.code == 429) throw OpenRouterRateLimitException()
-            val body = response.body ?: throw IOException("OpenRouter returned an empty response")
-            val text = body.byteStream().use { stream ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8 * 1024)
-                var totalBytes = 0
-                while (true) {
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    totalBytes += count
-                    if (totalBytes > MAX_RESPONSE_BYTES) throw IOException("OpenRouter response is too large")
-                    output.write(buffer, 0, count)
+        httpClient.newCall(request).executeCancellable { response ->
+            if (response.code == 429) throw AiException(AiErrorKind.USAGE_LIMIT, "OpenRouter rate limit reached")
+            val text = response.readTextLimited(MAX_RESPONSE_BYTES)
+            if (!response.isSuccessful) {
+                val kind = when {
+                    response.code == 401 -> AiErrorKind.NOT_CONFIGURED
+                    response.code >= 500 -> AiErrorKind.UNAVAILABLE
+                    else -> AiErrorKind.GENERAL
                 }
-                output.toString(Charsets.UTF_8.name())
+                throw AiException(kind, "OpenRouter request failed (${response.code})")
             }
-            if (!response.isSuccessful) throw IOException("OpenRouter request failed (${response.code})")
             try {
                 val content = JSONObject(text).getJSONArray("choices")
                     .getJSONObject(0).getJSONObject("message").getString("content")
@@ -78,8 +71,6 @@ class OpenRouterClient(private val keyStore: OpenRouterKeyStore) {
         }
     }
 
-    class OpenRouterRateLimitException : IOException("OpenRouter rate limit reached. Please try again later.")
-
     private companion object {
         const val ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
         const val MODEL = "openrouter/free"
@@ -88,7 +79,7 @@ class OpenRouterClient(private val keyStore: OpenRouterKeyStore) {
         const val MAX_MESSAGE_CHARS = 16_384
         const val MAX_TOTAL_CHARS = 65_536
         const val MAX_REQUEST_CHARS = 100_000
-        const val MAX_RESPONSE_BYTES = 256 * 1024
+        const val MAX_RESPONSE_BYTES = 256L * 1024
         const val MAX_RESPONSE_CHARS = 200_000
         val ROLES = setOf("system", "user", "assistant")
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

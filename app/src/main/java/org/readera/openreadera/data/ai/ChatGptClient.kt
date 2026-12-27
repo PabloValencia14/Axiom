@@ -1,0 +1,148 @@
+package org.readera.openreadera.data.ai
+
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSource
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.EOFException
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class ChatGptModel(val slug: String, val displayName: String, val acceptsImages: Boolean)
+
+/** Responses API over the user's ChatGPT plan, which only admits `store: false` and `stream: true`. */
+class ChatGptClient(
+    private val auth: ChatGptAuth,
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.MINUTES)
+        .build()
+) {
+    suspend fun models(): List<ChatGptModel> = authorized({ url("$BASE_URL/models") }) { response ->
+        val models = try {
+            JSONObject(response.readTextLimited(MAX_CATALOG_BYTES)).getJSONArray("models")
+        } catch (error: JSONException) {
+            throw AiException(AiErrorKind.GENERAL, "Catálogo de modelos no válido", error)
+        }
+        (0 until models.length()).map(models::getJSONObject)
+            .filter { it.optString("visibility") == "list" && it.optString("slug").isNotEmpty() }
+            .map { model ->
+                val modalities = model.optJSONArray("input_modalities")
+                ChatGptModel(
+                    slug = model.getString("slug"),
+                    displayName = model.optString("display_name").ifEmpty { model.getString("slug") },
+                    acceptsImages = modalities == null ||
+                        (0 until modalities.length()).any { modalities.optString(it) == "image" }
+                )
+            }
+    }
+
+    /** Streams one response and returns its output items, which must be replayed to continue after a tool call. */
+    suspend fun respond(
+        model: String,
+        instructions: String,
+        input: JSONArray,
+        tools: JSONArray?,
+        allowTools: Boolean,
+        onText: (String) -> Unit
+    ): List<JSONObject> {
+        val payload = JSONObject()
+            .put("model", model)
+            .put("instructions", instructions)
+            .put("input", input)
+            .put("store", false)
+            .put("stream", true)
+        if (tools != null) payload.put("tools", tools).put("tool_choice", if (allowTools) "auto" else "none")
+        val body = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
+        return authorized({ url("$BASE_URL/responses").header("Accept", "text/event-stream").post(body) }) { response ->
+            val source = response.body?.source() ?: throw IOException("Empty response")
+            readEvents(source, onText)
+        }
+    }
+
+    private suspend fun readEvents(source: BufferedSource, onText: (String) -> Unit): List<JSONObject> {
+        val items = mutableListOf<JSONObject>()
+        val data = StringBuilder()
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val line = try { source.readUtf8LineStrict(MAX_EVENT_BYTES) } catch (error: EOFException) {
+                throw AiException(AiErrorKind.OFFLINE, "La respuesta se interrumpió", error)
+            }
+            if (line.startsWith("data:")) {
+                if (data.isNotEmpty()) data.append('\n')
+                data.append(line.removePrefix("data:").removePrefix(" "))
+                continue
+            }
+            if (line.isNotEmpty() || data.isEmpty()) continue
+            val raw = data.toString()
+            data.clear()
+            if (raw == "[DONE]") continue
+            val event = try { JSONObject(raw) } catch (error: JSONException) {
+                throw AiException(AiErrorKind.GENERAL, "Respuesta no válida", error)
+            }
+            when (event.optString("type")) {
+                "response.output_text.delta", "response.refusal.delta" -> onText(event.optString("delta"))
+                "response.output_item.done" -> event.optJSONObject("item")?.let(items::add)
+                "response.completed" -> return items
+                "response.failed", "response.incomplete", "error" -> {
+                    val error = event.optJSONObject("response")?.optJSONObject("error") ?: event.optJSONObject("error") ?: event
+                    throw failure(null, error.optString("code"))
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> authorized(
+        configure: Request.Builder.() -> Request.Builder, block: suspend (Response) -> T
+    ): T {
+        var rejected: String? = null
+        while (true) {
+            val token = auth.accessToken(rejected)
+            val request = Request.Builder().configure().header("Authorization", "Bearer $token").build()
+            val result = httpClient.newCall(request).executeCancellable { response ->
+                if (response.isSuccessful) return@executeCancellable Result.success(block(response))
+                val code = errorCode(response)
+                if (response.code == 401 && rejected == null) null else throw failure(response.code, code)
+            }
+            if (result != null) return result.getOrThrow()
+            rejected = token
+        }
+    }
+
+    private fun errorCode(response: Response): String = try {
+        JSONObject(response.readTextLimited(MAX_ERROR_BYTES)).optJSONObject("error")?.optString("code").orEmpty()
+    } catch (_: JSONException) {
+        ""
+    } catch (_: IOException) {
+        ""
+    }
+
+    private fun failure(status: Int?, code: String): AiException {
+        val kind = when {
+            code == "subscription_sharing_user_not_eligible" -> AiErrorKind.NOT_ELIGIBLE
+            code == "subscription_sharing_usage_limit_exceeded" || status == 429 -> AiErrorKind.USAGE_LIMIT
+            code == "subscription_sharing_unsupported_capability" -> AiErrorKind.UNSUPPORTED
+            code.startsWith("chatpass_v2_") -> AiErrorKind.PLAN_NOT_ENABLED
+            status == 401 || code == "subscription_sharing_invalid_user" -> AiErrorKind.SESSION_EXPIRED
+            status == 403 -> AiErrorKind.NOT_ELIGIBLE
+            (status ?: 0) >= 500 || code.endsWith("_unavailable") || code == "server_error" -> AiErrorKind.UNAVAILABLE
+            else -> AiErrorKind.GENERAL
+        }
+        return AiException(kind, "ChatGPT request failed (${status ?: "stream"} $code)")
+    }
+
+    private companion object {
+        const val BASE_URL = "https://api.openai.com/v1"
+        const val MAX_CATALOG_BYTES = 4L * 1024 * 1024
+        const val MAX_ERROR_BYTES = 64L * 1024
+        const val MAX_EVENT_BYTES = 8L * 1024 * 1024
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    }
+}

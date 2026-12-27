@@ -43,7 +43,7 @@ fun ReaderTopBar(
     onAddToCollections: () -> Unit,
     onMoveToTrash: () -> Unit,
     onOpenDocumentDetails: () -> Unit,
-    onOpenPdfAssistant: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     onManagePdfPages: () -> Unit = {},
     onCreateSearchableCopy: () -> Unit = {},
     onExportPdfImages: () -> Unit = {},
@@ -290,8 +290,8 @@ fun ReaderTopBar(
                             onAddQuote()
                         }
                     )
+                    DropdownMenuItem(text = { Text("Asistente de IA") }, onClick = { showMoreMenu = false; onOpenAssistant() })
                     if (isPdf) {
-                        DropdownMenuItem(text = { Text("Asistente de IA") }, onClick = { showMoreMenu = false; onOpenPdfAssistant() })
                         DropdownMenuItem(text = { Text("Gestionar páginas") }, onClick = { showMoreMenu = false; onManagePdfPages() })
                         DropdownMenuItem(text = { Text("Firmar PDF") }, onClick = { showMoreMenu = false; onSignPdf() })
                         DropdownMenuItem(text = { Text("Crear copia con OCR") }, onClick = { showMoreMenu = false; onCreateSearchableCopy() })

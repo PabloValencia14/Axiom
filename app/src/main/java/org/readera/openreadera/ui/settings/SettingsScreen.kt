@@ -30,6 +30,7 @@ import org.readera.openreadera.data.model.ReaderSettings
 import org.readera.openreadera.data.preferences.ReaderPreferences
 import org.readera.openreadera.engine.MobiConverter
 import org.readera.openreadera.data.security.OpenRouterKeyStore
+import org.readera.openreadera.ui.settings.components.ChatGptSettingsCard
 import org.readera.openreadera.ui.settings.components.OpenRouterSettingsCard
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -350,13 +351,15 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Funciones opcionales de inteligencia artificial para lectura y análisis de PDF. Tus documentos permanecen en el dispositivo y solo se envían fragmentos cuando confirmas explícitamente una consulta.",
+                            text = "Asistente opcional para preguntar sobre tus documentos. Axiom pide permiso la primera vez que envía contenido de cada documento.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                ChatGptSettingsCard(modifier = Modifier.padding(horizontal = 16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 OpenRouterSettingsCard(
                     keyStore = openRouterKeyStore,
                     modifier = Modifier.padding(horizontal = 16.dp)

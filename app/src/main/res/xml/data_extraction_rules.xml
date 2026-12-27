@@ -8,6 +8,7 @@
         <exclude domain="sharedpref" path="library_folders.xml"/>
         <exclude domain="sharedpref" path="opds_catalog_prefs.xml"/>
         <exclude domain="sharedpref" path="openreadera_openrouter_secrets.xml"/>
+        <exclude domain="sharedpref" path="openreadera_chatgpt.xml"/>
     </cloud-backup>
 
     <device-transfer>
@@ -18,5 +19,6 @@
         <exclude domain="sharedpref" path="library_folders.xml"/>
         <exclude domain="sharedpref" path="opds_catalog_prefs.xml"/>
         <exclude domain="sharedpref" path="openreadera_openrouter_secrets.xml"/>
+        <exclude domain="sharedpref" path="openreadera_chatgpt.xml"/>
     </device-transfer>
 </data-extraction-rules>

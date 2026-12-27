@@ -27,6 +27,9 @@ import org.readera.openreadera.data.preferences.ReaderPreferences
 import org.readera.openreadera.data.repository.BookRepository
 import org.readera.openreadera.data.repository.DrawingStrokeSyncGate
 import org.readera.openreadera.data.scanner.StorageScanner
+import org.readera.openreadera.data.ai.AiAnnotation
+import org.readera.openreadera.data.ai.AiDocument
+import org.readera.openreadera.data.ai.AiOutlineEntry
 import org.readera.openreadera.data.scanner.PageOcrRecognizer
 import org.readera.openreadera.data.stats.ReadingStatsManager
 import org.readera.openreadera.engine.*
@@ -1642,6 +1645,71 @@ class ReaderViewModel(
 
     fun previousTtsSentence() {
         naturalTtsPlayer.previousSentence()
+    }
+
+    val assistant: AiAssistantController by lazy(LazyThreadSafetyMode.NONE) {
+        AiAssistantController(context, viewModelScope, bookId) {
+            val docEngine = engine ?: return@AiAssistantController null
+            val state = _uiState.value
+            Triple(docEngine, state.textLayoutGeneration, state.totalPages) to assistantDocument(docEngine, state.totalPages)
+        }
+    }
+
+    private fun assistantDocument(docEngine: DocumentEngine, pages: Int) = object : AiDocument {
+        override val title get() = _uiState.value.book?.title ?: "Documento"
+        override val author get() = _uiState.value.book?.author.orEmpty()
+        override val pageCount = pages
+        override val currentPage get() = _uiState.value.currentPage.coerceIn(0, pages - 1)
+
+        override suspend fun embeddedText(page: Int): String = withContext(Dispatchers.IO) {
+            if (docEngine is AndroidPdfEngine) docEngine.getPageText(page)
+            else synchronized(docEngine) { docEngine.getPageText(page) }
+        }
+
+        override suspend fun readableText(page: Int): String = embeddedText(page).ifBlank {
+            withContext(Dispatchers.IO) {
+                try {
+                    ocrMutex.withLock {
+                        val bitmap = renderForAssistant(page)
+                        try { ocrDelegate.value.recognize(bitmap).text } finally { bitmap.recycle() }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+        }
+
+        override suspend fun pageJpeg(page: Int): ByteArray? = withContext(Dispatchers.IO) {
+            try {
+                val bitmap = renderForAssistant(page)
+                try {
+                    java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+                } finally {
+                    bitmap.recycle()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private suspend fun renderForAssistant(page: Int): Bitmap = renderPageForOcr(
+            page, docEngine, createRenderOptions(_uiState.value.settings).copy(
+                nightMode = false, oledMode = false, twilightMode = false, consoleMode = false
+            ), currentCoroutineContext()
+        )
+
+        override suspend fun outline(): List<AiOutlineEntry> {
+            fun flatten(items: List<OutlineItem>): List<AiOutlineEntry> =
+                items.flatMap { listOf(AiOutlineEntry(it.title, it.page, it.level)) + flatten(it.children) }
+            return flatten(_uiState.value.outline)
+        }
+
+        override fun annotations(): List<AiAnnotation> =
+            _uiState.value.quotes.map { AiAnnotation(it.page, it.text, it.note) }
     }
 
     override fun onCleared() {

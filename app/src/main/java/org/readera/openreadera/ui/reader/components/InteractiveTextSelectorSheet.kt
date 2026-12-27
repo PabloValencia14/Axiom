@@ -26,7 +26,8 @@ fun InteractiveTextSelectorSheet(
     onSaveQuote: (text: String, note: String, colorHex: String) -> Unit,
     onPlayTts: (String) -> Unit,
     onDismiss: () -> Unit,
-    textStatus: String? = null
+    textStatus: String? = null,
+    onAskAssistant: ((String) -> Unit)? = null
 ) {
     if (!isVisible) return
 
@@ -138,6 +139,7 @@ fun InteractiveTextSelectorSheet(
                         dictInitialTab = 1
                         showDictDialog = true
                     },
+                    onAskAssistant = onAskAssistant,
                     onDismiss = { selectedSnippet = "" }
                 )
                 Spacer(modifier = Modifier.height(10.dp))

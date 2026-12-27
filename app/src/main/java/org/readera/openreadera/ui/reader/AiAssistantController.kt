@@ -1,0 +1,262 @@
+package org.readera.openreadera.ui.reader
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.readera.openreadera.data.ai.AiCitations
+import org.readera.openreadera.data.ai.AiConversation
+import org.readera.openreadera.data.ai.AiConversationStore
+import org.readera.openreadera.data.ai.AiDocument
+import org.readera.openreadera.data.ai.AiErrorKind
+import org.readera.openreadera.data.ai.AiException
+import org.readera.openreadera.data.ai.AiMessage
+import org.readera.openreadera.data.ai.AiProvider
+import org.readera.openreadera.data.ai.AiQuestion
+import org.readera.openreadera.data.ai.AiTurn
+import org.readera.openreadera.data.ai.ChatGptAuth
+import org.readera.openreadera.data.ai.ChatGptClient
+import org.readera.openreadera.data.ai.ChatGptModel
+import org.readera.openreadera.data.ai.DocumentAssistant
+import org.readera.openreadera.data.ai.OpenRouterClient
+import org.readera.openreadera.data.security.OpenRouterKeyStore
+import java.io.File
+import java.io.IOException
+
+data class AiAssistantState(
+    val messages: List<AiMessage> = emptyList(),
+    val providers: List<AiProvider> = emptyList(),
+    val provider: AiProvider? = null,
+    val models: List<ChatGptModel> = emptyList(),
+    val model: ChatGptModel? = null,
+    val isRunning: Boolean = false,
+    val status: String = "",
+    val streamingText: String = "",
+    val error: AiErrorKind? = null,
+    /** Question waiting for the user to accept sending this document to [provider]. */
+    val pendingConsent: AiPrompt? = null
+)
+
+data class AiPrompt(val label: String, val question: AiQuestion)
+
+/** Owns the conversation about one book, so it survives closing the sheet and rotating the device. */
+class AiAssistantController(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val bookId: Long,
+    /** Null until the document is open. The key changes whenever page numbers may have changed. */
+    private val openDocument: () -> Pair<Any, AiDocument>?
+) {
+    private val auth = ChatGptAuth.get(context)
+    private val chatGpt = ChatGptClient(auth)
+    private val keyStore = OpenRouterKeyStore(context)
+    private val openRouter = OpenRouterClient(keyStore)
+    private val preferences = context.applicationContext.getSharedPreferences("ai_assistant_prefs", Context.MODE_PRIVATE)
+    private val store = AiConversationStore(File(context.filesDir, "ai_conversations"))
+
+    private val _state = MutableStateFlow(AiAssistantState())
+    val state: StateFlow<AiAssistantState> = _state.asStateFlow()
+
+    private var consented = emptySet<AiProvider>()
+    private var loaded = false
+    private var answerJob: Job? = null
+    private var lastPrompt: AiPrompt? = null
+    private var assistant: Pair<Any, DocumentAssistant>? = null
+
+    init {
+        scope.launch {
+            val conversation = withContext(Dispatchers.IO) { store.load(bookId) }
+            consented = conversation.consentedProviders
+            _state.update { it.copy(messages = conversation.messages) }
+            loaded = true
+        }
+        scope.launch { auth.state.collect { refreshProviders() } }
+    }
+
+    /** Call when the sheet opens: the OpenRouter key may have changed in settings. */
+    fun refreshProviders() {
+        scope.launch {
+            val hasKey = withContext(Dispatchers.IO) { runCatching { keyStore.hasKey() }.getOrDefault(false) }
+            val available = buildList {
+                if (auth.isReady) add(AiProvider.CHATGPT)
+                if (hasKey) add(AiProvider.OPENROUTER)
+            }
+            val saved = preferences.getString(KEY_PROVIDER, null)
+            _state.update { current ->
+                current.copy(
+                    providers = available,
+                    provider = available.firstOrNull { it.name == saved } ?: available.firstOrNull(),
+                    models = if (auth.isReady) current.models else emptyList(),
+                    model = if (auth.isReady) current.model else null
+                )
+            }
+            if (AiProvider.CHATGPT in available && _state.value.models.isEmpty()) {
+                try { loadModels() } catch (error: IOException) { Log.w(TAG, "Model catalog unavailable: ${error.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    fun selectProvider(provider: AiProvider) {
+        preferences.edit().putString(KEY_PROVIDER, provider.name).apply()
+        _state.update { it.copy(provider = provider, error = null) }
+    }
+
+    fun selectModel(model: ChatGptModel) {
+        preferences.edit().putString(KEY_MODEL, model.slug).apply()
+        selectProvider(AiProvider.CHATGPT)
+        _state.update { it.copy(model = model) }
+    }
+
+    fun ask(prompt: AiPrompt) {
+        val current = _state.value
+        val provider = current.provider ?: return
+        if (current.isRunning || !loaded) return
+        if (provider !in consented) {
+            _state.update { it.copy(pendingConsent = prompt) }
+            return
+        }
+        append(isUser = true, text = prompt.label, prompt = prompt.question.prompt)
+        run(prompt, provider)
+    }
+
+    fun confirmConsent() {
+        val prompt = _state.value.pendingConsent ?: return
+        _state.value.provider?.let { consented = consented + it }
+        _state.update { it.copy(pendingConsent = null) }
+        ask(prompt)
+    }
+
+    fun cancelConsent() = _state.update { it.copy(pendingConsent = null) }
+
+    fun retry() {
+        val current = _state.value
+        val provider = current.provider ?: return
+        val last = current.messages.lastOrNull()?.takeIf(AiMessage::isUser) ?: return
+        if (current.isRunning) return
+        if (provider !in consented) {
+            // The provider changed after the failure, so this question was never approved for it.
+            _state.update { it.copy(messages = it.messages.dropLast(1)) }
+            ask(lastPrompt ?: AiPrompt(last.text, AiQuestion(last.prompt)))
+            return
+        }
+        run(lastPrompt ?: AiPrompt(last.text, AiQuestion(last.prompt)), provider)
+    }
+
+    fun stop() {
+        answerJob?.cancel()
+    }
+
+    fun clear() {
+        answerJob?.cancel()
+        lastPrompt = null
+        _state.update { it.copy(messages = emptyList(), error = null, streamingText = "", status = "") }
+        save()
+    }
+
+    /** Text with citations adjusted to the current pagination. */
+    fun displayText(message: AiMessage, pageCount: Int): String =
+        AiCitations.relocate(message.text, message.pageCount, pageCount)
+
+    private fun run(prompt: AiPrompt, provider: AiProvider) {
+        lastPrompt = prompt
+        _state.update { it.copy(isRunning = true, error = null, streamingText = "", status = "Preparando el documento…") }
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val self = currentCoroutineContext()[Job]
+            var failure: AiErrorKind? = null
+            try {
+                val (document, helper) = currentAssistant() ?: throw AiException(AiErrorKind.GENERAL, "Document is not open")
+                val history = _state.value.messages.dropLast(1).map {
+                    AiTurn(it.isUser, AiCitations.relocate(if (it.isUser) it.prompt else it.text, it.pageCount, document.pageCount))
+                }
+                val onStatus = { status: String -> _state.update { if (answerJob === self) it.copy(status = status) else it } }
+                val onText = { delta: String ->
+                    _state.update { if (answerJob === self) it.copy(streamingText = it.streamingText + delta) else it }
+                }
+                withContext(Dispatchers.Default) {
+                    when (provider) {
+                        AiProvider.CHATGPT -> helper.answerWithChatGpt(
+                            _state.value.model ?: loadModels(), history, prompt.question, onStatus, onText
+                        )
+                        AiProvider.OPENROUTER -> helper.answerWithOpenRouter(history, prompt.question, onStatus, onText)
+                    }
+                }
+                if (_state.value.streamingText.isBlank()) throw AiException(AiErrorKind.GENERAL, "Empty answer")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: AiException) {
+                Log.w(TAG, "Assistant failed: ${error.kind} ${error.message}")
+                failure = error.kind
+            } catch (error: IOException) {
+                Log.w(TAG, "Assistant connection failed: ${error.javaClass.simpleName}")
+                failure = AiErrorKind.OFFLINE
+            } catch (error: Exception) {
+                Log.w(TAG, "Assistant failed: ${error.javaClass.simpleName}")
+                failure = AiErrorKind.GENERAL
+            } finally {
+                // A cleared or newer conversation must not receive this answer.
+                if (answerJob === self && _state.value.messages.lastOrNull()?.isUser == true) {
+                    val answer = _state.value.streamingText.trim()
+                    if (failure == null && answer.isNotEmpty()) append(isUser = false, text = answer)
+                }
+                if (answerJob === self) {
+                    _state.update { it.copy(isRunning = false, streamingText = "", status = "", error = failure) }
+                }
+            }
+        }
+        answerJob = job
+        job.start()
+    }
+
+    private fun currentAssistant(): Pair<AiDocument, DocumentAssistant>? {
+        val (key, document) = openDocument() ?: return null
+        val cached = assistant?.takeIf { it.first == key }?.second
+        val helper = cached ?: DocumentAssistant(document, chatGpt, openRouter::complete).also { assistant = key to it }
+        return document to helper
+    }
+
+    private suspend fun loadModels(): ChatGptModel {
+        val models = chatGpt.models()
+        val saved = preferences.getString(KEY_MODEL, null)
+        val selected = models.firstOrNull { it.slug == saved } ?: models.firstOrNull()
+            ?: throw AiException(AiErrorKind.NOT_ELIGIBLE, "The account has no available models")
+        _state.update { it.copy(models = models, model = selected) }
+        return selected
+    }
+
+    private fun append(isUser: Boolean, text: String, prompt: String = text) {
+        _state.update { current ->
+            val message = AiMessage(
+                id = (current.messages.maxOfOrNull(AiMessage::id) ?: 0L) + 1, isUser = isUser, text = text, prompt = prompt,
+                pageCount = openDocument()?.second?.pageCount ?: 0
+            )
+            current.copy(messages = current.messages + message)
+        }
+        save()
+    }
+
+    private fun save() {
+        val conversation = AiConversation(_state.value.messages, consented)
+        CoroutineScope(NonCancellable + SAVE_DISPATCHER).launch {
+            try { store.save(bookId, conversation) } catch (error: IOException) { Log.w(TAG, "Unable to save conversation", error) }
+        }
+    }
+
+    private companion object {
+        const val TAG = "AiAssistant"
+        const val KEY_PROVIDER = "provider"
+        const val KEY_MODEL = "chatgpt_model"
+        /** Single-threaded so an older snapshot never overwrites a newer one. */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val SAVE_DISPATCHER = Dispatchers.IO.limitedParallelism(1)
+    }
+}

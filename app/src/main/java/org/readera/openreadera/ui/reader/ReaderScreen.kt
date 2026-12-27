@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -102,12 +103,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import org.readera.openreadera.data.ai.OpenRouterClient
 import org.readera.openreadera.data.pdf.PdfDocumentEditor
 import org.readera.openreadera.data.pdf.PdfVisualSignature
 import org.readera.openreadera.data.scanner.DocumentScanProcessor
 import org.readera.openreadera.data.scanner.StorageScanner
-import org.readera.openreadera.data.security.OpenRouterKeyStore
 import org.readera.openreadera.ui.pdf.PdfPageManagerScreen
 import org.readera.openreadera.ui.pdf.PdfSignatureDialog
 import java.util.zip.ZipEntry
@@ -405,12 +404,8 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val processor = remember(context) { DocumentScanProcessor(context) }
     val pdfEditor = remember(context) { PdfDocumentEditor(context) }
-    val keyStore = remember(context) { OpenRouterKeyStore(context) }
-    val openRouter = remember(keyStore) { OpenRouterClient(keyStore) }
-    var showPdfAssistant by remember { mutableStateOf(false) }
-    var showMissingAiKey by remember { mutableStateOf(false) }
-    var assistantText by remember { mutableStateOf("") }
-    var loadingAssistantText by remember { mutableStateOf(false) }
+    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var assistantSelection by rememberSaveable { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
     var showPdfSignature by remember { mutableStateOf(false) }
     var signatureError by remember { mutableStateOf<String?>(null) }
@@ -489,23 +484,6 @@ fun ReaderScreen(
     val registerAndOpen: suspend (File) -> Unit = { file ->
         val book = StorageScanner.scanSingleFile(context, file)
         if (book != null) onOpenReader(book.id) else error("No se pudo añadir el archivo a la biblioteca")
-    }
-    LaunchedEffect(showPdfAssistant, state.book?.id) {
-        if (showPdfAssistant) {
-            loadingAssistantText = true
-            try {
-                val book = state.book
-                assistantText = if (book == null) "" else {
-                    pdfEditor.extractDocumentText(File(book.filePath), 12_000)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                assistantText = ""
-            } finally {
-                loadingAssistantText = false
-            }
-        }
     }
     LaunchedEffect(pdfToolStatus, pdfToolError) {
         val message = pdfToolError ?: pdfToolStatus ?: return@LaunchedEffect
@@ -1115,14 +1093,7 @@ fun ReaderScreen(
                     onAddQuote = { showAddQuoteDialog = true },
                     onOpenToc = { showTocSheet = true },
                     onOpenSearch = { showSearchSheet = true },
-                    onOpenPdfAssistant = {
-                        scope.launch {
-                            val hasKey = withContext(Dispatchers.IO) {
-                                runCatching { keyStore.hasKey() }.getOrDefault(false)
-                            }
-                            if (hasKey) showPdfAssistant = true else showMissingAiKey = true
-                        }
-                    },
+                    onOpenAssistant = { showAssistant = true },
                     onManagePdfPages = {
                         val file = state.book?.let { File(it.filePath) }
                         if (file == null) pdfToolError = "Documento no disponible"
@@ -1669,6 +1640,11 @@ fun ReaderScreen(
             onPlayTts = { text ->
                 viewModel.startTts(text)
             },
+            onAskAssistant = { text ->
+                showTextSelectorSheet = false
+                assistantSelection = text.take(4_000)
+                showAssistant = true
+            },
             onDismiss = { showTextSelectorSheet = false }
         )
     }
@@ -1683,22 +1659,6 @@ fun ReaderScreen(
                 viewModel.scanGeneratedBook(file)
             },
             onDismiss = { showTranslateDialog = false }
-        )
-    }
-    if (showMissingAiKey) {
-        AlertDialog(
-            onDismissRequest = { showMissingAiKey = false },
-            title = { Text("Configura OpenRouter") },
-            text = { Text("Necesitas una clave API para usar el asistente. Puedes configurarla en Ajustes.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showMissingAiKey = false
-                    onOpenAppSettings()
-                }) { Text("Abrir Ajustes") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMissingAiKey = false }) { Text("Cancelar") }
-            }
         )
     }
     if (showPageManager) {
@@ -1780,18 +1740,30 @@ fun ReaderScreen(
             }
         )
     }
-    if (showPdfAssistant) {
-        if (loadingAssistantText) {
-            AlertDialog(onDismissRequest = { showPdfAssistant = false }, confirmButton = {}, title = { Text("Preparando documento…") },
-                text = { CircularProgressIndicator() })
-        } else {
-            PdfAiAssistantSheet(
-                documentTitle = state.book?.title ?: "Documento",
-                documentText = assistantText,
-                client = openRouter,
-                onDismiss = { showPdfAssistant = false }
-            )
-        }
+    if (showAssistant && state.totalPages > 0) {
+        AiAssistantSheet(
+            controller = viewModel.assistant,
+            documentTitle = state.book?.title ?: "Documento",
+            currentPage = state.currentPage,
+            pageCount = state.totalPages,
+            selectedText = assistantSelection,
+            onSelectedTextUsed = { assistantSelection = null },
+            onOpenPage = { page ->
+                showAssistant = false
+                viewModel.goToPage(page)
+            },
+            onSaveNote = { question, answer, page ->
+                viewModel.addQuote(question.ifBlank { "Respuesta del asistente" }, answer, "#BAE6FD", page)
+            },
+            onOpenSettings = {
+                showAssistant = false
+                onOpenAppSettings()
+            },
+            onDismiss = {
+                showAssistant = false
+                assistantSelection = null
+            }
+        )
     }
     if (pdfSaving && !showPageManager && !showPdfSignature && pdfProgress == null) {
         AlertDialog(
