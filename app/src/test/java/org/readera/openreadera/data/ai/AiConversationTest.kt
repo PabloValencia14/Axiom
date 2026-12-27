@@ -46,6 +46,8 @@ class AiConversationTest {
         assertEquals(setOf(0, 2), index.search("CELULAS", 5).map { it.page }.toSet())
         assertEquals(0, index.search("células madre", 5).first().page)
         assertEquals(emptyList<PageMatch>(), index.search("de la", 5))
+        assertEquals(1, DocumentSearchIndex(listOf("nin\u0303o", "机器学习", "x")).search("学习", 5).single().page)
+        assertEquals(0, DocumentSearchIndex(listOf("nin\u0303o", "机器学习", "x")).search("NIÑO", 5).single().page)
     }
 
     @Test fun `parses the supported markdown and keeps the rest as text`() {

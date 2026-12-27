@@ -272,6 +272,9 @@ private fun Conversation(
                 }
             }
         }
+        if (!state.isRunning && state.error == null && state.messages.lastOrNull()?.isUser == true) item(key = "unanswered") {
+            OutlinedButton(onClick = controller::retry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Responder") }
+        }
         state.error?.let { error ->
             item(key = "error") { ErrorCard(error, state.provider, controller::retry, onOpenSettings) }
         }

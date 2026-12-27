@@ -24,6 +24,15 @@ La detección de citas sigue ahora las coordenadas de Compose, que coloca y ampl
 
 Verificación de 1.2.1 (2026-10-19): 181 pruebas JVM superadas; en Xiaomi Pad 7, tres pruebas de interacción comprueban toque de dedo, hover de stylus inyectado, bloqueo de previsualización al escribir y salto a bibliografía, incluyendo ambas páginas de una vista doble ampliada. También pasan la regresión de OCR/escritura/navegación, el recorrido completo de citas con un paper real y la comparación de biblioteca, notas, marcadores y trazos con una copia consistente anterior al cambio. El hover inyectado no sustituye una prueba física con cada modelo de lápiz.
 
+## Asistente de IA
+
+El asistente responde preguntas sobre el documento abierto en cualquier formato compatible y cita las páginas. Se conecta de dos formas:
+
+- **ChatGPT:** usa el plan de la cuenta mediante [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), sin clave API. El modelo puede buscar en el documento, leer y ver sus páginas y consultar el índice, los subrayados y las notas. Las consultas consumen el límite del plan, compartido con Codex.
+- **OpenRouter:** usa una clave API propia y recibe solo fragmentos de los documentos largos.
+
+Axiom pide permiso antes del primer envío de cada documento. Los tokens se cifran con Android Keystore y las conversaciones se guardan solo en el dispositivo.
+
 ## Referencias de papers y coherencia de datos (1.2.0)
 
 En modo lectura de PDF, toca una cita o mantén el cursor del lápiz encima unos 450 ms para consultar su entrada bibliográfica y saltar a la página de referencias. Se reconocen citas numéricas y grupos comunes de autor/año; la consulta usa el propio PDF, sin enviar texto a servicios externos. Si hay varias coincidencias se muestran como tales; si no se puede resolver, se indica. El modo de escritura conserva sus gestos. La indexación se limita a las últimas 80 páginas y un millón de caracteres; bibliografías escaneadas o con disposición no reconocida pueden no resolverse.
@@ -36,7 +45,7 @@ Verificación de 1.2.0 (2026-10-19): 180 pruebas JVM en 38 clases superadas, sin
 
 El OCR y la generación de capas de texto PDF usan Google ML Kit Text Recognition con modelo latino incluido. No se anuncia reconocimiento de alfabetos no latinos. El escáner de documentos usa ML Kit Document Scanner y puede obtener componentes mediante Google Play Services. El OCR procesa localmente el documento seleccionado; Axiom no envía automáticamente documentos a un servidor propio.
 
-La biblioteca, el progreso y las anotaciones se guardan en el dispositivo. Integraciones opcionales como Google Drive, catálogos en línea y servicios configurados por el usuario (por ejemplo OpenRouter) transmiten datos a esos proveedores cuando se activan; revisa sus políticas. No publiques libros, claves, bases de datos, capturas privadas ni datos personales en incidencias o pull requests.
+La biblioteca, el progreso y las anotaciones se guardan en el dispositivo. Integraciones opcionales como Google Drive, catálogos en línea y servicios configurados por el usuario (por ejemplo ChatGPT u OpenRouter) transmiten datos a esos proveedores cuando se activan; revisa sus políticas. No publiques libros, claves, bases de datos, capturas privadas ni datos personales en incidencias o pull requests.
 
 La traducción completa usa por defecto modelos locales de ML Kit (Google Translate): necesita descargar los idiomas inicialmente y después procesa el texto en el dispositivo, sin solicitudes remotas por párrafo. Si se desactiva la opción local, el texto se envía a Google Translate por Internet. No hace OCR ni traduce imágenes. La importación y los adjuntos de Drive bloquean rutas o datos privados de la aplicación. La autorización de Drive está ligada a la cuenta; los tokens heredados sin cuenta asociada requieren volver a autorizar.
 

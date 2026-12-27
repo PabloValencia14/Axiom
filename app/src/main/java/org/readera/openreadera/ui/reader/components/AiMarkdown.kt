@@ -26,6 +26,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -99,7 +100,7 @@ internal fun inlineMarkdown(source: String, linkColor: Color, onPage: (Int) -> U
         appendStyled(source.substring(position, citation.range.first))
         val link = LinkAnnotation.Clickable(
             tag = "page-${citation.page}",
-            styles = TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold))
+            styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
         ) { onPage(citation.page - 1) }
         withLink(link) { append(citation.label) }
         position = citation.range.last + 1

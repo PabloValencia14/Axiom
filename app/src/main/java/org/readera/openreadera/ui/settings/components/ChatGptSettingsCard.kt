@@ -97,7 +97,7 @@ fun ChatGptConnection(modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (state != ChatGptAuthState.WaitingForBrowser) {
+        if (state != ChatGptAuthState.WaitingForBrowser && auth.hasRegistration) {
             TextButton(
                 onClick = { auth.signIn(newAccount = true) { openInBrowser(context, it) } }, modifier = Modifier.heightIn(min = 48.dp)
             ) { Text("Conectar otra cuenta") }

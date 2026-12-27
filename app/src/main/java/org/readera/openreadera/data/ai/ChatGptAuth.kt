@@ -65,6 +65,9 @@ class ChatGptAuth internal constructor(
     val isReady: Boolean
         get() = (state.value as? ChatGptAuthState.SignedIn)?.account?.planEnabled == true
 
+    /** A previous sign-in is reused by default, so another account needs an explicit choice. */
+    val hasRegistration: Boolean get() = preferences.contains(KEY_SESSION)
+
     /** Outlives the calling screen, because the browser covers it while the user signs in. */
     fun signIn(newAccount: Boolean = false, openBrowser: (String) -> Unit) {
         signInJob?.cancel()

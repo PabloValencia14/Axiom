@@ -219,6 +219,11 @@ fun ReaderTopBar(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false }
                 ) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                        text = { Text("Asistente de IA") },
+                        onClick = { showMoreMenu = false; onOpenAssistant() }
+                    )
                     if (isPhone) {
                         DropdownMenuItem(
                             leadingIcon = { Icon(Icons.Default.AutoStories, null) },
@@ -290,7 +295,6 @@ fun ReaderTopBar(
                             onAddQuote()
                         }
                     )
-                    DropdownMenuItem(text = { Text("Asistente de IA") }, onClick = { showMoreMenu = false; onOpenAssistant() })
                     if (isPdf) {
                         DropdownMenuItem(text = { Text("Gestionar páginas") }, onClick = { showMoreMenu = false; onManagePdfPages() })
                         DropdownMenuItem(text = { Text("Firmar PDF") }, onClick = { showMoreMenu = false; onSignPdf() })
