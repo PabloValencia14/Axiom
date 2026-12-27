@@ -8,9 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -126,6 +129,7 @@ class ChatGptAuth internal constructor(
     }
 
     private suspend fun authorize(newAccount: Boolean, openBrowser: (String) -> Unit): Session = withContext(Dispatchers.IO) {
+        val attempt = currentCoroutineContext()
         val known = readSession().takeUnless { newAccount }
         val verifier = randomToken()
         val state = randomToken()
@@ -171,7 +175,7 @@ class ChatGptAuth internal constructor(
                     if (known != null && known.subject != claims.getString("sub")) {
                         throw AiException(AiErrorKind.GENERAL, "Has entrado con otra cuenta. Usa «Conectar otra cuenta».")
                     }
-                    Session(
+                    val session = Session(
                         clientId = clientId,
                         subject = claims.getString("sub"),
                         email = claims.optString("email"),
@@ -180,7 +184,14 @@ class ChatGptAuth internal constructor(
                         refreshToken = response.optString("refresh_token").ifEmpty { null },
                         scopes = response.optString("scope"),
                         expiresAt = now() + response.optLong("expires_in", 3600) * 1000
-                    ).also(::writeSession)
+                    )
+                    // On the main thread, like cancelSignIn, so a cancelled attempt can never be saved.
+                    val saved = withContext(Dispatchers.Main) { attempt.isActive.also { if (it) writeSession(session) } }
+                    if (!saved) {
+                        if (session.refreshToken != null) revoke(session)
+                        attempt.ensureActive()
+                    }
+                    session
                 }
             }
         }

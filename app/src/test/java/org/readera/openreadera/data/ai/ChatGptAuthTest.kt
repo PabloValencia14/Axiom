@@ -1,7 +1,10 @@
 package org.readera.openreadera.data.ai
 
 import android.content.Context
+import android.os.Looper
 import android.util.Base64
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -144,6 +147,34 @@ class ChatGptAuthTest {
             Triple(idToken(issuer = "https://example.com"), "oaiapp_1", "nonce"),
             Triple("not-a-token", "oaiapp_1", "nonce")
         )) assertEquals(AiErrorKind.GENERAL, failureOf { auth.verifyIdToken(token, client, nonce) })
+    }
+
+    @Test fun `a sign in cancelled during the token exchange is revoked and not saved`() {
+        respond = { request ->
+            when {
+                request.url.encodedPath.endsWith("/token") -> {
+                    auth.cancelSignIn()
+                    200 to JSONObject().put("access_token", "a").put("refresh_token", "r").put("id_token", idToken())
+                        .put("scope", ChatGptAuth.PLAN_SCOPE).toString()
+                }
+                request.url.encodedPath.endsWith("jwks.json") -> 200 to jwks()
+                else -> 200 to ""
+            }
+        }
+        auth.signIn { url ->
+            val query = url.toHttpUrl()
+            nonce = query.queryParameter("nonce")!!
+            val callback = "${query.queryParameter("redirect_uri")}?code=c&client_id=oaiapp_1&state=${query.queryParameter("state")}"
+            kotlin.concurrent.thread { URL(callback).readText() }
+        }
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (requests.none { it.url.encodedPath.endsWith("/revoke") } && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals("r", form(requests.last())["token"])
+        assertFalse(auth.hasRegistration)
+        assertEquals(ChatGptAuthState.SignedOut, auth.state.value)
     }
 
     @Test fun `the callback server ignores requests with another state`() = runBlocking {
