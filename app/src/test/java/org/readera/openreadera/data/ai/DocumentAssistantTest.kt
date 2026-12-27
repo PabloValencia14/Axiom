@@ -143,6 +143,14 @@ class DocumentAssistantTest {
         assertTrue(sent.any { "Texto reconocido" in it.content && "Texto incrustado" in it.content })
     }
 
+    @Test fun `summaries of dense documents sample up to the last page`() = runBlocking {
+        var sent = emptyList<OpenRouterMessage>()
+        DocumentAssistant(FakeDocument(List(300) { "palabra ".repeat(900) }), client) { sent = it; "ok" }
+            .answerWithOpenRouter(emptyList(), AiQuestion("Resume", wholeDocument = true), {}, {})
+        assertTrue(sent.any { "Página 300 " in it.content })
+        assertTrue(sent.sumOf { it.content.length } <= 65_536)
+    }
+
     private suspend fun failure(): AiErrorKind? = try {
         assistant(FakeDocument(listOf("x"))).answerWithChatGpt(model, emptyList(), AiQuestion("?"), {}, {})
         fail("Expected a failure")

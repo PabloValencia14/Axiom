@@ -210,9 +210,8 @@ class DocumentAssistant(
         val currentText = document.readableText(document.currentPage).take(OPEN_ROUTER_PAGE_CHARS)
         appendPage(document.currentPage, currentText)
         val candidates = if (question.wholeDocument) {
-            val samples = OPEN_ROUTER_CONTEXT_CHARS / OPEN_ROUTER_SAMPLE_CHARS
-            val step = maxOf(1.0, loaded.pages.size.toDouble() / samples)
-            generateSequence(0.0) { it + step }.map { it.toInt() }.takeWhile { it < loaded.pages.size }.toList()
+            val samples = minOf((OPEN_ROUTER_CONTEXT_CHARS - length) / OPEN_ROUTER_SAMPLE_CHARS, loaded.pages.size)
+            List(samples) { (it + 1) * loaded.pages.size / samples - 1 }
         } else {
             loaded.index.search(question.prompt, 20).map(PageMatch::page)
         }
