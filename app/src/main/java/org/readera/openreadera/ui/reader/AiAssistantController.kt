@@ -118,17 +118,19 @@ class AiAssistantController(
         _state.update { it.copy(model = model) }
     }
 
-    fun ask(prompt: AiPrompt) {
+    /** Returns whether the question was sent; false also while it waits for consent. */
+    fun ask(prompt: AiPrompt): Boolean {
         val current = _state.value
-        val provider = current.provider ?: return
-        if (current.isRunning || !loaded) return
+        val provider = current.provider ?: return false
+        if (current.isRunning || !loaded) return false
         if (provider !in consented) {
             consentIsForRetry = false
             _state.update { it.copy(pendingConsent = prompt) }
-            return
+            return false
         }
         append(isUser = true, text = prompt.label, question = prompt.question)
         run(prompt, provider)
+        return true
     }
 
     fun confirmConsent() {
