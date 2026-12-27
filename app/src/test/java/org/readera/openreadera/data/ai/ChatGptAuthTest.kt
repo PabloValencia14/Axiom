@@ -128,14 +128,7 @@ class ChatGptAuthTest {
     }
 
     @Test fun `the identity token is checked`() = runBlocking {
-        val key = rsa.public as RSAPublicKey
-        val jwks = JSONObject().put(
-            "keys", JSONArray().put(
-                JSONObject().put("kty", "RSA").put("kid", "k1")
-                    .put("n", encode(key.modulus.toByteArray())).put("e", encode(key.publicExponent.toByteArray()))
-            )
-        ).toString()
-        respond = { 200 to jwks }
+        respond = { 200 to jwks() }
         val valid = idToken()
         assertEquals("user-1", auth.verifyIdToken(valid, "oaiapp_1", "nonce").getString("sub"))
         val tampered = valid.split('.').let { "${it[0]}.${encode("""{"sub":"other"}""".toByteArray())}.${it[2]}" }
@@ -150,11 +143,12 @@ class ChatGptAuthTest {
     }
 
     @Test fun `a sign in cancelled during the token exchange is revoked and not saved`() {
+        var nonce = ""
         respond = { request ->
             when {
                 request.url.encodedPath.endsWith("/token") -> {
                     auth.cancelSignIn()
-                    200 to JSONObject().put("access_token", "a").put("refresh_token", "r").put("id_token", idToken())
+                    200 to JSONObject().put("access_token", "a").put("refresh_token", "r").put("id_token", idToken(nonce = nonce))
                         .put("scope", ChatGptAuth.PLAN_SCOPE).toString()
                 }
                 request.url.encodedPath.endsWith("jwks.json") -> 200 to jwks()
@@ -203,10 +197,20 @@ class ChatGptAuthTest {
         expiresAt: Long = NOW + 3_600_000, scopes: String = "openid email chatgpt.tokens.use.direct"
     ) = ChatGptAuth.Session("oaiapp_1", "user-1", "a@example.com", "id-1", "access-1", "refresh-1", scopes, expiresAt)
 
-    private fun idToken(expires: Long = NOW / 1000 + 3600, issuer: String = "https://auth.openai.com"): String {
+    private fun jwks(): String {
+        val key = rsa.public as RSAPublicKey
+        return JSONObject().put(
+            "keys", JSONArray().put(
+                JSONObject().put("kty", "RSA").put("kid", "k1")
+                    .put("n", encode(key.modulus.toByteArray())).put("e", encode(key.publicExponent.toByteArray()))
+            )
+        ).toString()
+    }
+
+    private fun idToken(expires: Long = NOW / 1000 + 3600, issuer: String = "https://auth.openai.com", nonce: String = "nonce"): String {
         val header = encode("""{"alg":"RS256","kid":"k1"}""".toByteArray())
         val claims = JSONObject().put("iss", issuer).put("aud", JSONArray().put("oaiapp_1")).put("sub", "user-1")
-            .put("exp", expires).put("nonce", "nonce").toString()
+            .put("exp", expires).put("nonce", nonce).toString()
         val signed = "$header.${encode(claims.toByteArray())}"
         val signature = Signature.getInstance("SHA256withRSA").run { initSign(rsa.private); update(signed.toByteArray()); sign() }
         return "$signed.${encode(signature)}"
