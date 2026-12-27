@@ -70,6 +70,8 @@ class AiAssistantController(
     private var consented = emptySet<AiProvider>()
     private var loaded = false
     private var answerJob: Job? = null
+    /** The question is already in the conversation, so accepting must not add it again. */
+    private var consentIsForRetry = false
     private var assistant: Pair<Any, DocumentAssistant>? = null
 
     init {
@@ -121,6 +123,7 @@ class AiAssistantController(
         val provider = current.provider ?: return
         if (current.isRunning || !loaded) return
         if (provider !in consented) {
+            consentIsForRetry = false
             _state.update { it.copy(pendingConsent = prompt) }
             return
         }
@@ -130,9 +133,15 @@ class AiAssistantController(
 
     fun confirmConsent() {
         val prompt = _state.value.pendingConsent ?: return
-        _state.value.provider?.let { consented = consented + it }
+        val provider = _state.value.provider ?: return
+        consented = consented + provider
         _state.update { it.copy(pendingConsent = null) }
-        ask(prompt)
+        if (consentIsForRetry) {
+            save()
+            run(prompt, provider)
+        } else {
+            ask(prompt)
+        }
     }
 
     fun cancelConsent() = _state.update { it.copy(pendingConsent = null) }
@@ -145,8 +154,8 @@ class AiAssistantController(
         val prompt = AiPrompt(last.text, AiQuestion(last.prompt, last.wholeDocument))
         if (provider !in consented) {
             // The provider changed after the failure, so this question was never approved for it.
-            _state.update { it.copy(messages = it.messages.dropLast(1)) }
-            ask(prompt)
+            consentIsForRetry = true
+            _state.update { it.copy(pendingConsent = prompt) }
             return
         }
         run(prompt, provider)
