@@ -194,6 +194,8 @@ class ChatGptAuth internal constructor(
         addQueryParameter("ext_agent_host_id", hostId())
         known?.idToken?.let { addQueryParameter("id_token_hint", it) }
         known?.email?.takeIf(String::isNotEmpty)?.let { addQueryParameter("login_hint", it) }
+        // A returning sign-in skips the consent screen, so a declined plan permission must be asked for again.
+        if (known != null && !known.planEnabled) addQueryParameter("prompt", "consent")
         addQueryParameter("response_type", "code")
         addQueryParameter("redirect_uri", redirectUri)
         addQueryParameter("scope", "openid profile email offline_access resource.invoke $PLAN_SCOPE")

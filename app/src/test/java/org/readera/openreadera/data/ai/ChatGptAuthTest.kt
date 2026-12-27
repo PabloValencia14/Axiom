@@ -70,6 +70,9 @@ class ChatGptAuthTest {
         val again = auth.authorizationUrl(session(), "http://127.0.0.1:1455/auth/callback", "s", "n", "c")
         assertEquals("oaiapp_1", again.queryParameter("client_id"))
         assertNull(again.queryParameter("agent_name_hint"))
+        assertNull(again.queryParameter("prompt"))
+        val declined = auth.authorizationUrl(session().copy(scopes = "openid"), "http://127.0.0.1:1455/auth/callback", "s", "n", "c")
+        assertEquals("consent", declined.queryParameter("prompt"))
         assertEquals(first.queryParameter("ext_agent_host_id"), again.queryParameter("ext_agent_host_id"))
     }
 
