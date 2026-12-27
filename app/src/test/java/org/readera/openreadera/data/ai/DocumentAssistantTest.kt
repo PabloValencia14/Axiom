@@ -141,6 +141,11 @@ class DocumentAssistantTest {
         val document = FakeDocument(listOf("", "Texto incrustado"), scanned = "Texto reconocido")
         DocumentAssistant(document, client) { sent = it; "ok" }.answerWithOpenRouter(emptyList(), AiQuestion("Explica"), {}, {})
         assertTrue(sent.any { "Texto reconocido" in it.content && "Texto incrustado" in it.content })
+
+        val nearLimit = FakeDocument(listOf("") + List(35) { "x".repeat(1_000) }, scanned = "Texto reconocido ".repeat(400))
+        DocumentAssistant(nearLimit, client) { sent = it; "ok" }.answerWithOpenRouter(emptyList(), AiQuestion("Explica"), {}, {})
+        assertTrue(sent.any { "Texto reconocido" in it.content })
+        assertTrue(sent.drop(1).dropLast(1).sumOf { it.content.length } <= 37_000)
     }
 
     @Test fun `summaries of dense documents sample up to the last page`() = runBlocking {
