@@ -418,7 +418,7 @@ private fun ConsentDialog(provider: AiProvider?, controller: AiAssistantControll
                 if (provider == AiProvider.CHATGPT) {
                     "Para responder, Axiom enviará a OpenAI tus preguntas y las partes de este documento que necesite el asistente, incluidas imágenes de páginas y tus subrayados y notas. Axiom no volverá a preguntar para este documento."
                 } else {
-                    "Para responder, Axiom enviará a OpenRouter tus preguntas y fragmentos del texto de este documento. Axiom no volverá a preguntar para este documento."
+                    "Para responder, Axiom enviará a OpenRouter tus preguntas, fragmentos del texto de este documento y la conversación anterior, que puede incluir tus subrayados y notas. Axiom no volverá a preguntar para este documento."
                 }
             )
         },
