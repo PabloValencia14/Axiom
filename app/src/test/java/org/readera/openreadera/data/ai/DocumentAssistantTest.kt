@@ -148,6 +148,13 @@ class DocumentAssistantTest {
         assertTrue(sent.drop(1).dropLast(1).sumOf { it.content.length } <= 37_000)
     }
 
+    @Test fun `OpenRouter receives a match near the end of a very long page`() = runBlocking {
+        var sent = emptyList<OpenRouterMessage>()
+        val document = FakeDocument(List(10) { "relleno ".repeat(1_000) + if (it == 7) "Lepanto ocurrió en 1571." else "" })
+        DocumentAssistant(document, client) { sent = it; "ok" }.answerWithOpenRouter(emptyList(), AiQuestion("¿Cuándo fue Lepanto?"), {}, {})
+        assertTrue(sent.any { "1571" in it.content })
+    }
+
     @Test fun `summaries of dense documents sample up to the last page`() = runBlocking {
         var sent = emptyList<OpenRouterMessage>()
         DocumentAssistant(FakeDocument(List(300) { "palabra ".repeat(900) }), client) { sent = it; "ok" }

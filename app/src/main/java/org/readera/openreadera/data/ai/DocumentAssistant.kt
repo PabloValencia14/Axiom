@@ -210,11 +210,12 @@ class DocumentAssistant(
         }
         append("Solo recibes una parte del documento; dilo si no basta para responder.\n")
         appendPage(document.currentPage, currentText)
+        val matches = if (question.wholeDocument) emptyList() else loaded.index.search(question.prompt, 20)
         val candidates = if (question.wholeDocument) {
             val samples = minOf((OPEN_ROUTER_CONTEXT_CHARS - length) / OPEN_ROUTER_SAMPLE_CHARS, loaded.pages.size)
             List(samples) { (it + 1) * loaded.pages.size / samples - 1 }
         } else {
-            loaded.index.search(question.prompt, 20).map(PageMatch::page)
+            matches.map(PageMatch::page)
         }
         val pageLimit = if (question.wholeDocument) OPEN_ROUTER_SAMPLE_CHARS else OPEN_ROUTER_PAGE_CHARS
         val selected = sortedSetOf<Int>()
@@ -226,7 +227,13 @@ class DocumentAssistant(
             used += size
             selected += page
         }
-        selected.forEach { appendPage(it, loaded.pages[it].take(pageLimit)) }
+        val snippets = matches.associate { it.page to it.snippet }
+        selected.forEach { page ->
+            val text = loaded.pages[page]
+            val snippet = snippets[page]
+            // The match may be past the part of a very long page that fits.
+            appendPage(page, if (text.length <= pageLimit || snippet == null) text.take(pageLimit) else "$snippet\n\n$text".take(pageLimit))
+        }
     }
 
     private fun StringBuilder.appendPage(page: Int, text: String) {
