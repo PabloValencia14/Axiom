@@ -13,7 +13,8 @@ data class AiMessage(
     val text: String,
     val prompt: String = text,
     /** Pages in the document when the message was written, used to relocate citations after repagination. */
-    val pageCount: Int = 0
+    val pageCount: Int = 0,
+    val wholeDocument: Boolean = false
 )
 
 data class AiConversation(val messages: List<AiMessage> = emptyList(), val consentedProviders: Set<AiProvider> = emptySet())
@@ -29,7 +30,8 @@ class AiConversationStore(private val directory: File) {
             (0 until messages.length()).map { index ->
                 val message = messages.getJSONObject(index)
                 val text = message.getString("text")
-                AiMessage(message.getLong("id"), message.getBoolean("user"), text, message.optString("prompt", text), message.optInt("pages"))
+                AiMessage(message.getLong("id"), message.getBoolean("user"), text, message.optString("prompt", text), message.optInt("pages"),
+                    message.optBoolean("whole"))
             },
             (0 until providers.length()).mapNotNull { index ->
                 AiProvider.entries.firstOrNull { it.name == providers.getString(index) }
@@ -48,6 +50,7 @@ class AiConversationStore(private val directory: File) {
         conversation.messages.takeLast(MAX_MESSAGES).forEach {
             messages.put(
                 JSONObject().put("id", it.id).put("user", it.isUser).put("text", it.text).put("prompt", it.prompt).put("pages", it.pageCount)
+                    .put("whole", it.wholeDocument)
             )
         }
         val bytes = JSONObject().put("messages", messages)

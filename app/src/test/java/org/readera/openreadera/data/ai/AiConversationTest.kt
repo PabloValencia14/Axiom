@@ -21,7 +21,7 @@ class AiConversationTest {
     @Test fun `conversations are kept per book and a damaged file is ignored`() {
         val store = AiConversationStore(folder.root)
         val conversation = AiConversation(
-            listOf(AiMessage(1, true, "Resumen", "Resume todo", 10), AiMessage(2, false, "Texto [p. 3]", pageCount = 10)),
+            listOf(AiMessage(1, true, "Resumen", "Resume todo", 10, wholeDocument = true), AiMessage(2, false, "Texto [p. 3]", pageCount = 10)),
             setOf(AiProvider.CHATGPT)
         )
         store.save(7, conversation)

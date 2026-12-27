@@ -70,7 +70,6 @@ class AiAssistantController(
     private var consented = emptySet<AiProvider>()
     private var loaded = false
     private var answerJob: Job? = null
-    private var lastPrompt: AiPrompt? = null
     private var assistant: Pair<Any, DocumentAssistant>? = null
 
     init {
@@ -125,7 +124,7 @@ class AiAssistantController(
             _state.update { it.copy(pendingConsent = prompt) }
             return
         }
-        append(isUser = true, text = prompt.label, prompt = prompt.question.prompt)
+        append(isUser = true, text = prompt.label, question = prompt.question)
         run(prompt, provider)
     }
 
@@ -143,13 +142,14 @@ class AiAssistantController(
         val provider = current.provider ?: return
         val last = current.messages.lastOrNull()?.takeIf(AiMessage::isUser) ?: return
         if (current.isRunning) return
+        val prompt = AiPrompt(last.text, AiQuestion(last.prompt, last.wholeDocument))
         if (provider !in consented) {
             // The provider changed after the failure, so this question was never approved for it.
             _state.update { it.copy(messages = it.messages.dropLast(1)) }
-            ask(lastPrompt ?: AiPrompt(last.text, AiQuestion(last.prompt)))
+            ask(prompt)
             return
         }
-        run(lastPrompt ?: AiPrompt(last.text, AiQuestion(last.prompt)), provider)
+        run(prompt, provider)
     }
 
     fun stop() {
@@ -158,7 +158,6 @@ class AiAssistantController(
 
     fun clear() {
         answerJob?.cancel()
-        lastPrompt = null
         _state.update { it.copy(messages = emptyList(), error = null, streamingText = "", status = "") }
         save()
     }
@@ -168,7 +167,6 @@ class AiAssistantController(
         AiCitations.relocate(message.text, message.pageCount, pageCount)
 
     private fun run(prompt: AiPrompt, provider: AiProvider) {
-        lastPrompt = prompt
         _state.update { it.copy(isRunning = true, error = null, streamingText = "", status = "Preparando el documento…") }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val self = currentCoroutineContext()[Job]
@@ -233,11 +231,11 @@ class AiAssistantController(
         return selected
     }
 
-    private fun append(isUser: Boolean, text: String, prompt: String = text) {
+    private fun append(isUser: Boolean, text: String, question: AiQuestion = AiQuestion(text)) {
         _state.update { current ->
             val message = AiMessage(
-                id = (current.messages.maxOfOrNull(AiMessage::id) ?: 0L) + 1, isUser = isUser, text = text, prompt = prompt,
-                pageCount = openDocument()?.second?.pageCount ?: 0
+                id = (current.messages.maxOfOrNull(AiMessage::id) ?: 0L) + 1, isUser = isUser, text = text, prompt = question.prompt,
+                pageCount = openDocument()?.second?.pageCount ?: 0, wholeDocument = question.wholeDocument
             )
             current.copy(messages = current.messages + message)
         }
