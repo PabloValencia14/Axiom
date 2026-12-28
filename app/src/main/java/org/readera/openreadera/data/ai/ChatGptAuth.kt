@@ -84,8 +84,18 @@ class ChatGptAuth internal constructor(
                 }
             } catch (error: AiException) {
                 _message.value = error.message
-            } catch (_: IOException) {
-                _message.value = "No se pudo conectar con ChatGPT. Comprueba tu conexión e inténtalo de nuevo."
+            } catch (error: TokenEndpointException) {
+                _message.value = "ChatGPT rechazó la autorización (${error.status}: ${error.code}). Vuelve a intentarlo."
+            } catch (error: java.net.UnknownHostException) {
+                val host = error.message?.substringAfter("host \"", "")?.substringBefore('"')
+                    ?.takeIf(String::isNotBlank)
+                _message.value = if (host == null) {
+                    "No se pudo resolver el servidor de ChatGPT. Comprueba el DNS e inténtalo de nuevo."
+                } else {
+                    "No se pudo resolver el servidor $host. Comprueba el DNS e inténtalo de nuevo."
+                }
+            } catch (error: IOException) {
+                _message.value = "No se pudo conectar con ChatGPT (${error.javaClass.simpleName}). Comprueba tu conexión e inténtalo de nuevo."
             } finally {
                 if (signInJob === kotlin.coroutines.coroutineContext[Job]) _state.value = stateOf(readSession())
             }
@@ -158,6 +168,16 @@ class ChatGptAuth internal constructor(
                 ?: throw AiException(AiErrorKind.GENERAL, "ChatGPT no completó el registro de Axiom. Inténtalo de nuevo.")
             val code = callback["code"]
                 ?: throw AiException(AiErrorKind.GENERAL, "ChatGPT no devolvió el código de acceso.")
+            // Some Android devices restrict DNS while the browser is in front.
+            kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                val process = android.app.ActivityManager.RunningAppProcessInfo()
+                while (true) {
+                    android.app.ActivityManager.getMyMemoryState(process)
+                    if (process.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) break
+                    kotlinx.coroutines.delay(200)
+                }
+            }
+            attempt.ensureActive()
             sessionMutex.withLock {
                 withContext(NonCancellable) {
                     val response = tokenRequest(
@@ -369,7 +389,7 @@ class ChatGptAuth internal constructor(
         }
     }
 
-    private class TokenEndpointException(status: Int, val code: String) :
+    private class TokenEndpointException(val status: Int, val code: String) :
         IOException("Token endpoint returned $status ($code)")
 
     companion object {

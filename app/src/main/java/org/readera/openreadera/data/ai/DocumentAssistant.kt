@@ -144,6 +144,14 @@ class DocumentAssistant(
                     .joinToString("\n\n") { "[p. ${it.page + 1}] ${it.snippet}" }
                     .ifEmpty { "Sin resultados. Prueba con sinÃ³nimos o en el idioma del documento." }
             }
+            "continuar_pagina" -> {
+                val page = arguments.optInt("pagina", 0) - 1
+                val offset = arguments.optInt("posicion", -1)
+                if (page !in 0 until document.pageCount) return invalidPage()
+                val text = document.readableText(page)
+                if (offset !in 0..text.length) return "Posición inválida"
+                buildString { appendSlice(page, text, offset) }
+            }
             "leer_paginas" -> {
                 val from = arguments.optInt("desde", -1) - 1
                 val requestedTo = arguments.optInt("hasta", from + 1) - 1
@@ -188,8 +196,14 @@ class DocumentAssistant(
                 break
             }
             val text = document.readableText(page)
-            appendPage(page, text.take(MAX_PAGE_CHARS).ifBlank { "(sin texto; prueba ver_pagina)" })
+            appendSlice(page, text, 0)
         }
+    }
+
+    private fun StringBuilder.appendSlice(page: Int, text: String, offset: Int) {
+        val end = minOf(text.length, offset + MAX_PAGE_CHARS)
+        appendPage(page, text.substring(offset, end).ifBlank { "(sin texto)" })
+        if (end < text.length) append("\n[continúa con continuar_pagina, pagina=${page + 1}, posicion=$end]\n")
     }
 
     private fun invalidPage() = "Error: el documento tiene pÃ¡ginas de la 1 a la ${document.pageCount}."
@@ -260,7 +274,7 @@ class DocumentAssistant(
         private const val MAX_PAGES_PER_READ = 20
         private const val MAX_PAGE_CHARS = 12_000
         private const val MAX_READ_CHARS = 60_000
-        private const val MAX_INLINE_CHARS = 60_000
+        private const val MAX_INLINE_CHARS = 120_000
         private const val MAX_INDEXED_CHARS = 8_000_000
         private const val MAX_OUTLINE_ENTRIES = 400
         private const val SEARCH_RESULTS = 8
@@ -307,6 +321,8 @@ class DocumentAssistant(
                 .put(function("leer_paginas", "Devuelve el texto completo de un rango de hasta $MAX_PAGES_PER_READ pÃ¡ginas.",
                     Triple("desde", "integer", "Primera pÃ¡gina, empezando en 1"),
                     Triple("hasta", "integer", "Ãšltima pÃ¡gina, incluida")))
+                .put(function("continuar_pagina", "Lee el siguiente fragmento de una página larga.",
+                    Triple("pagina", "integer", "Página desde 1"), Triple("posicion", "integer", "Posición indicada por la lectura previa")))
                 .put(function("ver_indice", "Devuelve el Ã­ndice del documento con la pÃ¡gina de cada apartado."))
                 .put(function("ver_anotaciones", "Devuelve los subrayados y las notas del usuario en este documento."))
             if (images) functions.put(

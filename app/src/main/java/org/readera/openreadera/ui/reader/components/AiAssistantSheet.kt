@@ -84,6 +84,8 @@ import org.readera.openreadera.ui.settings.components.ChatGptConnection
 private const val MAX_QUESTION_CHARS = 4_000
 
 private fun quickActions(currentPage: Int) = listOf(
+    AiPrompt("Mis anotaciones", AiQuestion("Consulta ver_anotaciones. Relaciona mis notas y subrayados con el texto original, cita las páginas y señala dudas pendientes. Si no hay notas, indícalo.")),
+    AiPrompt("Ponme a prueba", AiQuestion("Hazme una pregunta sobre la página ${currentPage + 1}. Espera mi respuesta antes de corregirme y citar el pasaje.")),
     AiPrompt(
         "Explica esta pÃ¡gina",
         AiQuestion("Explica con claridad la pÃ¡gina ${currentPage + 1}: quÃ© dice, quÃ© significan sus tÃ©rminos difÃ­ciles y cÃ³mo encaja en el documento. Si tiene figuras o fÃ³rmulas, explÃ­calas.")
@@ -134,6 +136,11 @@ fun AiAssistantSheet(
                 if (state.provider == null) {
                     Setup(onOpenSettings, Modifier.weight(1f))
                 } else {
+                    Text(
+                        if (state.provider == AiProvider.CHATGPT) "Página ${currentPage + 1} de $pageCount · Consulta cualquier página o tus notas"
+                        else "Página ${currentPage + 1} de $pageCount · OpenRouter usa fragmentos",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
+                    )
                     Conversation(state, controller, pageCount, currentPage, onOpenPage, onSaveNote, onOpenSettings, Modifier.weight(1f))
                     Composer(state, controller, currentPage, selectedText, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
                 }
@@ -353,7 +360,7 @@ private fun Composer(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                quickActions(currentPage).forEach { action ->
+                quickActions(currentPage).filter { state.provider == AiProvider.CHATGPT || it.label != "Mis anotaciones" }.forEach { action ->
                     AssistChip(onClick = { controller.ask(action) }, enabled = !state.isRunning, label = { Text(action.label) })
                 }
             }
