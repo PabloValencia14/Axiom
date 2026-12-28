@@ -1656,6 +1656,7 @@ class ReaderViewModel(
     }
 
     private fun assistantDocument(docEngine: DocumentEngine, pages: Int) = object : AiDocument {
+        override val editablePdf get() = _uiState.value.book?.filePath?.endsWith(".pdf", true) == true
         override val title get() = _uiState.value.book?.title ?: "Documento"
         override val author get() = _uiState.value.book?.author.orEmpty()
         override val pageCount = pages

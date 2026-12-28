@@ -25,6 +25,7 @@ class DocumentAssistant(
     private val chatGpt: ChatGptClient,
     private val openRouter: suspend (List<OpenRouterMessage>) -> String
 ) {
+    var propose: ((PdfProposal) -> Boolean)? = null
     private class Contents(val pages: List<String>, val index: DocumentSearchIndex, val truncated: Boolean) {
         val chars = pages.sumOf(String::length)
     }
@@ -45,7 +46,7 @@ class DocumentAssistant(
         input.put(message("user", documentContext(loaded)))
         recent(history).forEach { input.put(message(if (it.isUser) "user" else "assistant", it.text)) }
         input.put(message("user", question.prompt))
-        val tools = tools(model.acceptsImages)
+        val tools = tools(model.acceptsImages, document.editablePdf)
         var characters = 0
         var images = 0
         for (round in 0..MAX_TOOL_ROUNDS) {
@@ -143,6 +144,13 @@ class DocumentAssistant(
                 loaded.index.search(query, SEARCH_RESULTS)
                     .joinToString("\n\n") { "[p. ${it.page + 1}] ${it.snippet}" }
                     .ifEmpty { "Sin resultados. Prueba con sinÃ³nimos o en el idioma del documento." }
+            }
+            "proponer_edicion" -> {
+                if (!document.editablePdf) return "Documento no editable"
+                val edit = try { PdfProposal.parse(arguments, document.pageCount) }
+                    catch (_: Exception) { return "Datos inválidos. Revisa tipo, contenido y límites." }
+                if (propose?.invoke(edit) == true) "Pendiente de revisión. No se ha aplicado. El usuario debe revisar la propuesta."
+                else "Ya hay una propuesta pendiente. No se ha aplicado."
             }
             "continuar_pagina" -> {
                 val page = arguments.optInt("pagina", 0) - 1
@@ -301,7 +309,7 @@ class DocumentAssistant(
         private const val NO_TOOLS_INSTRUCTIONS =
             "En esta conversaciÃ³n no tienes herramientas: responde solo con los fragmentos recibidos."
 
-        internal fun tools(images: Boolean): JSONArray {
+        internal fun tools(images: Boolean, editable: Boolean = false): JSONArray {
             fun function(name: String, description: String, vararg parameters: Triple<String, String, String>) = JSONObject()
                 .put("type", "function").put("name", name).put("description", description).put("strict", true)
                 .put(
@@ -325,6 +333,13 @@ class DocumentAssistant(
                     Triple("pagina", "integer", "Página desde 1"), Triple("posicion", "integer", "Posición indicada por la lectura previa")))
                 .put(function("ver_indice", "Devuelve el Ã­ndice del documento con la pÃ¡gina de cada apartado."))
                 .put(function("ver_anotaciones", "Devuelve los subrayados y las notas del usuario en este documento."))
+            if (editable) functions.put(function("proponer_edicion",
+                "Solo por petición explícita del usuario. Superpone elementos en una copia PDF. Requiere aprobación. No borra el contenido original. Una propuesta cada vez.",
+                Triple("pagina", "integer", "Página desde 1"), Triple("tipo", "string", "texto, imagen, tinta o referencia"),
+                Triple("contenido", "string", "Texto breve o etiqueta del enlace; para tinta usa puntos x,y separados por espacios en escala 0 a 1000 dentro del recuadro; para imagen el usuario elige archivo"),
+                Triple("destino", "integer", "Página del enlace o 0"),
+                Triple("x", "integer", "Izquierda en milésimas de página"), Triple("y", "integer", "Arriba en milésimas de página"),
+                Triple("ancho", "integer", "Ancho en milésimas"), Triple("alto", "integer", "Alto en milésimas")))
             if (images) functions.put(
                 function("ver_pagina", "Muestra una pÃ¡gina como imagen, para figuras, tablas, fÃ³rmulas o pÃ¡ginas escaneadas.",
                     Triple("pagina", "integer", "NÃºmero de pÃ¡gina, empezando en 1"))

@@ -34,6 +34,7 @@ import java.io.File
 import java.io.IOException
 
 data class AiAssistantState(
+    val proposal: org.readera.openreadera.data.ai.PdfProposal? = null,
     val messages: List<AiMessage> = emptyList(),
     val providers: List<AiProvider> = emptyList(),
     val provider: AiProvider? = null,
@@ -167,7 +168,10 @@ class AiAssistantController(
         answerJob?.cancel()
     }
 
+    fun discardProposal() = _state.update { it.copy(proposal = null) }
+
     fun clear() {
+        discardProposal()
         answerJob?.cancel()
         _state.update { it.copy(messages = emptyList(), error = null, streamingText = "", status = "") }
         save()
@@ -230,6 +234,10 @@ class AiAssistantController(
         val (key, document) = openDocument() ?: return null
         val cached = assistant?.takeIf { it.first == key }?.second
         val helper = cached ?: DocumentAssistant(document, chatGpt, openRouter::complete).also { assistant = key to it }
+        helper.propose = { edit ->
+            val previous = _state.value
+            previous.proposal == null && _state.compareAndSet(previous, previous.copy(proposal = edit))
+        }
         return document to helper
     }
 

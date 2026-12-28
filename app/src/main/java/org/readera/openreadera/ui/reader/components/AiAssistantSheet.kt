@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -108,6 +109,8 @@ private fun quickActions(currentPage: Int) = listOf(
 @Composable
 fun AiAssistantSheet(
     controller: AiAssistantController,
+    sourcePath: String,
+    onCopy: (java.io.File) -> Unit,
     documentTitle: String,
     currentPage: Int,
     pageCount: Int,
@@ -141,6 +144,9 @@ fun AiAssistantSheet(
                         else "Página ${currentPage + 1} de $pageCount · OpenRouter usa fragmentos",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
                     )
+                    state.proposal?.let { edit ->
+                        androidx.compose.runtime.key(edit) { ProposalReview(edit, sourcePath, controller::discardProposal, onCopy) }
+                    }
                     Conversation(state, controller, pageCount, currentPage, onOpenPage, onSaveNote, onOpenSettings, Modifier.weight(1f))
                     Composer(state, controller, currentPage, selectedText, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
                 }
@@ -445,5 +451,61 @@ private fun ConsentDialog(provider: AiProvider?, onCancel: () -> Unit, onConfirm
         },
         confirmButton = { Button(onClick = onConfirm) { Text("Enviar") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun ProposalReview(edit: org.readera.openreadera.data.ai.PdfProposal, path: String, dismiss: () -> Unit, onCopy: (java.io.File) -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var image by remember { mutableStateOf<android.net.Uri?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { image = it }
+    var review by remember { mutableStateOf(true) }
+    OutlinedButton(onClick = { review = true }) { Text("Revisar ${edit.type} · pág. ${edit.page}") }
+    if (review) AlertDialog(
+        onDismissRequest = { if (!busy) review = false },
+        title = { Text("Añadir ${edit.type} · pág. ${edit.page}") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("Posición desde arriba a la izquierda · ${edit.x / 10f} %, ${edit.y / 10f} %")
+                Text("Tamaño · ${edit.width / 10f} % × ${edit.height / 10f} %")
+                if (edit.type == "referencia") Text("Enlace a la página ${edit.target}")
+                if (edit.type == "imagen") {
+                    TextButton(enabled = !busy, onClick = { picker.launch("image/*") }) {
+                        Text(if (image == null) "Elegir imagen" else "Cambiar imagen seleccionada")
+                    }
+                } else if (edit.type == "tinta") {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
+                        val points = edit.content.split(" ").map {
+                            androidx.compose.ui.geometry.Offset(size.width * it.substringBefore(",").toFloat() / 1000f,
+                                size.height * it.substringAfter(",").toFloat() / 1000f)
+                        }
+                        points.zipWithNext { a, b -> drawLine(androidx.compose.ui.graphics.Color(0xFF4285D4), a, b, 4f) }
+                    }
+                } else Text(edit.content)
+                Text("Se superpone al contenido en una copia de la biblioteca. El original se conserva.")
+                if (error) Text("No se pudo guardar. Revisa el espacio para el texto, la imagen o si el PDF está firmado, protegido o girado.")
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Descartar") } },
+        confirmButton = {
+            Button(enabled = !busy && (edit.type != "imagen" || image != null), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val copy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { edit.save(context, path, image) }
+                        onCopy(copy)
+                        Toast.makeText(context, "Copia guardada · ${copy.name}", Toast.LENGTH_LONG).show()
+                        dismiss()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { error = true }
+                    finally { busy = false }
+                }
+            }) { Text(if (busy) "Guardando…" else "Crear copia") }
+        }
     )
 }

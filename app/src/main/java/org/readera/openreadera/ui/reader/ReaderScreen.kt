@@ -1743,6 +1743,8 @@ fun ReaderScreen(
     if (showAssistant && state.totalPages > 0) {
         AiAssistantSheet(
             controller = viewModel.assistant,
+            sourcePath = state.book?.filePath.orEmpty(),
+            onCopy = viewModel::scanGeneratedBook,
             documentTitle = state.book?.title ?: "Documento",
             currentPage = state.currentPage,
             pageCount = state.totalPages,
