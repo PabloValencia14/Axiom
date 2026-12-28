@@ -82,8 +82,8 @@ android {
         applicationId = "org.readera.openreadera"
         minSdk = 24
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.5.10"
+        versionCode = 20
+        versionName = "1.5.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
