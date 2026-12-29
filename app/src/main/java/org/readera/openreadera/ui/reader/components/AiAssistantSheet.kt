@@ -4,6 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,13 +53,11 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +120,7 @@ fun AiAssistantSheet(
     currentPage: Int,
     pageCount: Int,
     selectedText: String?,
+    selectedPage: Int,
     onSelectedTextUsed: () -> Unit,
     onOpenPage: (Int) -> Unit,
     onSaveNote: (question: String, answer: String, page: Int) -> Unit,
@@ -129,12 +135,35 @@ fun AiAssistantSheet(
         onSelectedTextUsed()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Box(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).navigationBarsPadding().imePadding(),
-            contentAlignment = Alignment.TopCenter
+    BackHandler(onBack = onDismiss)
+    var horizontal by rememberSaveable { mutableStateOf(1f) }
+    var vertical by rememberSaveable { mutableStateOf(0.5f) }
+    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(8.dp)) {
+        val width = maxWidth.coerceAtMost(560.dp)
+        val height = (maxHeight * 0.8f).coerceAtMost(660.dp)
+        val travelX = maxWidth - width
+        val travelY = maxHeight - height
+        val density = LocalDensity.current
+        val pixelsX = with(density) { travelX.toPx() }
+        val pixelsY = with(density) { travelY.toPx() }
+        Surface(
+            modifier = Modifier.offset(x = travelX * horizontal, y = travelY * vertical).size(width, height),
+            shape = RoundedCornerShape(20.dp),
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp
         ) {
-            Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                Text(
+                    "Arrastra para mover el chat",
+                    modifier = Modifier.fillMaxWidth().pointerInput(pixelsX, pixelsY) {
+                        detectDragGestures { change, amount ->
+                            change.consume()
+                            if (pixelsX > 0) horizontal = (horizontal + amount.x / pixelsX).coerceIn(0f, 1f)
+                            if (pixelsY > 0) vertical = (vertical + amount.y / pixelsY).coerceIn(0f, 1f)
+                        }
+                    }.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium
+                )
                 Header(state, controller, documentTitle, onDismiss)
                 if (state.provider == null) {
                     Setup(onOpenSettings, Modifier.weight(1f))
@@ -148,7 +177,7 @@ fun AiAssistantSheet(
                         androidx.compose.runtime.key(edit) { ProposalReview(edit, sourcePath, controller::discardProposal, onCopy) }
                     }
                     Conversation(state, controller, pageCount, currentPage, onOpenPage, onSaveNote, onOpenSettings, Modifier.weight(1f))
-                    Composer(state, controller, currentPage, selectedText, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
+                    Composer(state, controller, currentPage, selectedText, selectedPage, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
                 }
             }
         }
@@ -157,7 +186,7 @@ fun AiAssistantSheet(
     state.pendingConsent?.let { pending ->
         ConsentDialog(state.provider, controller::cancelConsent) {
             controller.confirmConsent()
-            if (pending == draftPrompt(draft, selectedText, currentPage)) clearDraft()
+            if (pending == draftPrompt(draft, selectedText, selectedPage)) clearDraft()
         }
     }
 }
@@ -338,7 +367,7 @@ private fun Answer(text: String, onPage: (Int) -> Unit, onSave: () -> Unit) {
 }
 
 private fun draftPrompt(draft: String, selectedText: String?, currentPage: Int): AiPrompt {
-    val question = draft.trim()
+    val question = draft.trim().ifEmpty { if (selectedText == null) "" else "Explica este fragmento." }
     if (selectedText == null) return AiPrompt(question, AiQuestion(question))
     return AiPrompt(
         "«${selectedText.take(160)}»\n$question",
@@ -352,13 +381,14 @@ private fun Composer(
     controller: AiAssistantController,
     currentPage: Int,
     selectedText: String?,
+    selectedPage: Int,
     onSelectedTextUsed: () -> Unit,
     input: String,
     onInputChange: (String) -> Unit,
     onSent: () -> Unit
 ) {
     fun send() {
-        if (input.isNotBlank() && controller.ask(draftPrompt(input, selectedText, currentPage))) onSent()
+        if ((input.isNotBlank() || selectedText != null) && controller.ask(draftPrompt(input, selectedText, selectedPage))) onSent()
     }
     Column(modifier = Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (selectedText == null) {
@@ -394,8 +424,8 @@ private fun Composer(
                     Icon(Icons.Default.Stop, contentDescription = "Parar respuesta")
                 }
             } else {
-                FilledIconButton(onClick = ::send, enabled = input.isNotBlank(), modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar pregunta")
+                FilledIconButton(onClick = ::send, enabled = input.isNotBlank() || selectedText != null, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (selectedText != null) "Enviar fragmento" else "Enviar pregunta")
                 }
             }
         }

@@ -405,6 +405,7 @@ fun ReaderScreen(
     val processor = remember(context) { DocumentScanProcessor(context) }
     val pdfEditor = remember(context) { PdfDocumentEditor(context) }
     var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var assistantSelectionPage by rememberSaveable { mutableStateOf(0) }
     var assistantSelection by rememberSaveable { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
     var showPdfSignature by remember { mutableStateOf(false) }
@@ -1642,6 +1643,7 @@ fun ReaderScreen(
             },
             onAskAssistant = { text ->
                 showTextSelectorSheet = false
+                assistantSelectionPage = state.currentPage
                 assistantSelection = text.take(4_000)
                 showAssistant = true
             },
@@ -1749,6 +1751,7 @@ fun ReaderScreen(
             currentPage = state.currentPage,
             pageCount = state.totalPages,
             selectedText = assistantSelection,
+            selectedPage = assistantSelectionPage,
             onSelectedTextUsed = { assistantSelection = null },
             onOpenPage = { page ->
                 showAssistant = false

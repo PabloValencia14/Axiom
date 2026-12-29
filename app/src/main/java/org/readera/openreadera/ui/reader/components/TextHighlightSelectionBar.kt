@@ -177,7 +177,7 @@ fun TextHighlightSelectionBar(
                     ) {
                         Icon(
                             Icons.Default.AutoAwesome,
-                            contentDescription = "Preguntar al asistente",
+                            contentDescription = "Enviar al chat",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
