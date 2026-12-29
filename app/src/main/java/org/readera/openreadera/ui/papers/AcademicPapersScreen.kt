@@ -91,7 +91,7 @@ fun AcademicPapersScreen(
                             focusManager.clearFocus()
                             viewModel.search()
                         }),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
@@ -127,7 +127,7 @@ fun AcademicPapersScreen(
                                 focusManager.clearFocus()
                                 viewModel.search()
                             }),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -226,7 +226,7 @@ fun AcademicPaperCard(
     val isCompleted = downloadState?.isCompleted == true || isLocalFileExisting
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         ),
@@ -256,7 +256,7 @@ fun AcademicPaperCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = MaterialTheme.shapes.extraSmall,
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
@@ -271,7 +271,7 @@ fun AcademicPaperCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (paper.publishedYear.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(4.dp),
+                                shape = MaterialTheme.shapes.extraSmall,
                                 color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Text(
@@ -283,7 +283,7 @@ fun AcademicPaperCard(
                             }
                         }
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = MaterialTheme.colorScheme.tertiaryContainer
                         ) {
                             Text(

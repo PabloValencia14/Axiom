@@ -15,7 +15,50 @@ import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ChatGptModel(val slug: String, val displayName: String, val acceptsImages: Boolean)
+data class ChatGptModel(
+    val slug: String,
+    val displayName: String,
+    val acceptsImages: Boolean,
+    val efforts: List<String> = emptyList(),
+    val defaultEffort: String? = null,
+    val fastTier: String? = null,
+    val effort: String? = null,
+    val fast: Boolean = false
+) {
+    fun configured(effort: String?, fast: Boolean) = copy(
+        effort = effort?.takeIf { it in efforts },
+        fast = fast && fastTier != null
+    )
+
+    companion object {
+        fun fromCatalog(model: JSONObject): ChatGptModel {
+            val slug = model.getString("slug")
+            val modalities = model.optJSONArray("input_modalities")
+            val levels = model.optJSONArray("supported_reasoning_levels") ?: JSONArray()
+            val efforts = (0 until levels.length()).mapNotNull { index ->
+                when (val item = levels.opt(index)) {
+                    is JSONObject -> item.optString("effort")
+                    is String -> item
+                    else -> null
+                }?.takeIf { it.isNotBlank() && it != "null" }
+            }.distinct()
+            val tiers = model.optJSONArray("service_tiers") ?: JSONArray()
+            val speeds = model.optJSONArray("additional_speed_tiers")
+            val fastTier = (0 until tiers.length()).map { index ->
+                tiers.optJSONObject(index)?.optString("id") ?: tiers.optString(index)
+            }.firstOrNull { it == "priority" || it == "fast" }
+                ?: "priority".takeIf { speeds != null && (0 until speeds.length()).any { speeds.optString(it) == "fast" } }
+            return ChatGptModel(
+                slug = slug,
+                displayName = model.optString("display_name").ifBlank { slug },
+                acceptsImages = modalities == null || (0 until modalities.length()).any { modalities.optString(it) == "image" },
+                efforts = efforts,
+                defaultEffort = model.optString("default_reasoning_level").takeIf { it in efforts },
+                fastTier = fastTier
+            )
+        }
+    }
+}
 
 /** Responses API over the user's ChatGPT plan, which only admits `store: false` and `stream: true`. */
 class ChatGptClient(
@@ -33,20 +76,12 @@ class ChatGptClient(
         }
         (0 until models.length()).map(models::getJSONObject)
             .filter { it.optString("visibility") == "list" && it.optString("slug").isNotEmpty() }
-            .map { model ->
-                val modalities = model.optJSONArray("input_modalities")
-                ChatGptModel(
-                    slug = model.getString("slug"),
-                    displayName = model.optString("display_name").ifEmpty { model.getString("slug") },
-                    acceptsImages = modalities == null ||
-                        (0 until modalities.length()).any { modalities.optString(it) == "image" }
-                )
-            }
+            .map { ChatGptModel.fromCatalog(it) }
     }
 
     /** Streams one response and returns its output items, which must be replayed to continue after a tool call. */
     suspend fun respond(
-        model: String,
+        model: ChatGptModel,
         instructions: String,
         input: JSONArray,
         tools: JSONArray?,
@@ -54,11 +89,15 @@ class ChatGptClient(
         onText: (String) -> Unit
     ): List<JSONObject> {
         val payload = JSONObject()
-            .put("model", model)
+            .put("model", model.slug)
             .put("instructions", instructions)
             .put("input", input)
             .put("store", false)
             .put("stream", true)
+        model.effort?.takeIf { it in model.efforts }?.let {
+            payload.put("reasoning", JSONObject().put("effort", it))
+        }
+        if (model.fast && model.fastTier != null) payload.put("service_tier", model.fastTier)
         if (tools != null) payload.put("tools", tools).put("tool_choice", if (allowTools) "auto" else "none")
         val body = payload.toString().toRequestBody(JSON_MEDIA_TYPE)
         return authorized({ url("$BASE_URL/responses").header("Accept", "text/event-stream").post(body) }) { response ->

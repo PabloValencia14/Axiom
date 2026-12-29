@@ -153,7 +153,7 @@ fun DictionaryTranslationDialog(
                 .widthIn(min = 340.dp, max = 560.dp)
                 .fillMaxWidth(0.9f)
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             shadowElevation = 10.dp

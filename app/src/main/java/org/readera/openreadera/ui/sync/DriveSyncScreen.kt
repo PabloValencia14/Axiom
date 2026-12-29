@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -26,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -294,7 +292,7 @@ fun DriveSyncScreen(
                         leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.medium
                     )
                 }
             },
@@ -348,7 +346,7 @@ fun DriveSyncScreen(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -414,7 +412,7 @@ fun DriveSyncScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -487,7 +485,7 @@ fun DriveSyncScreen(
         syncMessage?.let {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
             ) {
                 Row(
@@ -523,7 +521,7 @@ fun DriveSyncScreen(
             ) {
                 // 1. Google Account Card
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     ),
@@ -586,7 +584,7 @@ fun DriveSyncScreen(
                                         Icon(
                                             if (isConnectedToDrive) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
                                             contentDescription = null,
-                                            tint = if (isConnectedToDrive) Color(0xFF2E7D32) else Color(0xFFE65100),
+                                            tint = if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -598,7 +596,7 @@ fun DriveSyncScreen(
                                                 else -> "Falta vincular carpeta de Drive"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isConnectedToDrive) Color(0xFF2E7D32) else Color(0xFFE65100),
+                                            color = if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
@@ -697,10 +695,10 @@ fun DriveSyncScreen(
 
                 // 2. FOLDER SELECTION CARD (Storage Access Framework Google Drive Integration)
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
                         containerColor = if (safFolderName != null)
-                            Color(0xFF2E7D32).copy(alpha = 0.08f)
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f)
                         else
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                     ),
@@ -716,7 +714,7 @@ fun DriveSyncScreen(
                                 Icon(
                                     Icons.Default.FolderShared,
                                     contentDescription = null,
-                                    tint = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                    tint = if (safFolderName != null && isDriveConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -739,9 +737,9 @@ fun DriveSyncScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = MaterialTheme.shapes.small,
                             color = if (safFolderName != null)
-                                Color(0xFF2E7D32).copy(alpha = 0.12f)
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
                             else
                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
                             modifier = Modifier.fillMaxWidth()
@@ -753,7 +751,7 @@ fun DriveSyncScreen(
                                 Icon(
                                     if (safFolderName != null && isDriveConnected) Icons.Default.CheckCircle else Icons.Default.CloudQueue,
                                     contentDescription = null,
-                                    tint = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                                    tint = if (safFolderName != null && isDriveConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -762,7 +760,7 @@ fun DriveSyncScreen(
                                         text = if (safFolderName != null) "Google Drive / $safFolderName" else "Google Drive / $targetFolderName",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
+                                        color = if (safFolderName != null && isDriveConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = if (safFolderName != null && !isDriveConnected)
@@ -772,7 +770,7 @@ fun DriveSyncScreen(
                                         else
                                             "Pulsa 'Vincular carpeta' para seleccionar tu carpeta en Google Drive",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (safFolderName != null && isDriveConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (safFolderName != null && isDriveConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -789,7 +787,7 @@ fun DriveSyncScreen(
 
                 // 3. Sync State & Manual Trigger Card
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -857,7 +855,7 @@ fun DriveSyncScreen(
 
                 Text("Opciones de sincronización", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -895,7 +893,7 @@ fun DriveSyncScreen(
         @Composable
         fun UploadColumn(modifier: Modifier = Modifier) {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                 ),

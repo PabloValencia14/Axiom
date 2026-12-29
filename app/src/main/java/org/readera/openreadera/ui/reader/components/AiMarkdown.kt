@@ -36,6 +36,7 @@ internal sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Item(val marker: String, val depth: Int, val text: String) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
+    data class Visual(val text: String) : MarkdownBlock
     data class Code(val text: String) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
 }
@@ -48,6 +49,7 @@ private val INLINE = Regex("\\*\\*(.+?)\\*\\*|(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)
 internal fun parseMarkdown(source: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
     val paragraph = mutableListOf<String>()
+    var html = false
     var code: MutableList<String>? = null
     fun flush() {
         if (paragraph.isNotEmpty()) blocks += MarkdownBlock.Paragraph(paragraph.joinToString("\n"))
@@ -56,8 +58,15 @@ internal fun parseMarkdown(source: String): List<MarkdownBlock> {
     for (line in source.lines()) {
         val openCode = code
         if (line.trimStart().startsWith("```")) {
-            if (openCode == null) { flush(); code = mutableListOf() }
-            else { blocks += MarkdownBlock.Code(openCode.joinToString("\n")); code = null }
+            if (openCode == null) {
+                flush()
+                html = line.trim().removePrefix("```").trim().equals("html", ignoreCase = true)
+                code = mutableListOf()
+            } else {
+                val content = openCode.joinToString("\n")
+                blocks += if (html && content.length <= 64000) MarkdownBlock.Visual(content) else MarkdownBlock.Code(content)
+                code = null
+            }
             continue
         }
         if (openCode != null) { openCode += line; continue }
@@ -132,6 +141,7 @@ internal fun AiMarkdown(source: String, onPage: (Int) -> Unit, modifier: Modifie
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp)
                 )
+                is MarkdownBlock.Visual -> ChatVisual(block.text)
                 is MarkdownBlock.Code -> Text(
                     text = block.text,
                     style = MaterialTheme.typography.bodySmall,

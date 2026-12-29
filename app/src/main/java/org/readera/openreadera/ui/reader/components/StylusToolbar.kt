@@ -466,7 +466,7 @@ private fun StrokeWidthSwatches(
                 .border(
                     width = if (isSelected) 1.5.dp else 1.dp,
                     color = borderColor,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = MaterialTheme.shapes.small
                 )
                 .semantics {
                     role = Role.RadioButton

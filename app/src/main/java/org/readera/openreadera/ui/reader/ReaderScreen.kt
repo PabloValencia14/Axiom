@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -162,6 +161,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenDocumentDetails: () -> Unit,
     onOpenReader: (Long) -> Unit = {},
+    openAssistant: Boolean = false,
+    onOpenChat: (Long) -> Unit = onOpenReader,
     onOpenAppSettings: () -> Unit = {},
     isWindowed: Boolean = false
 ) {
@@ -404,7 +405,7 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val processor = remember(context) { DocumentScanProcessor(context) }
     val pdfEditor = remember(context) { PdfDocumentEditor(context) }
-    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var showAssistant by rememberSaveable { mutableStateOf(openAssistant) }
     var assistantSelectionPage by rememberSaveable { mutableStateOf(0) }
     var assistantSelection by rememberSaveable { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
@@ -1214,7 +1215,7 @@ fun ReaderScreen(
         }
         if (currentPageQuotes.isNotEmpty() && state.isControlsVisible && !isWindowed && !isPresenting) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
                 shadowElevation = 6.dp,
                 modifier = Modifier
@@ -1745,6 +1746,7 @@ fun ReaderScreen(
     if (showAssistant && state.totalPages > 0) {
         AiAssistantSheet(
             controller = viewModel.assistant,
+            onOpenChat = onOpenChat,
             sourcePath = state.book?.filePath.orEmpty(),
             onCopy = viewModel::scanGeneratedBook,
             documentTitle = state.book?.title ?: "Documento",
@@ -1872,7 +1874,7 @@ fun ZoomControlPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = if (isOled) Color(0xFF000000) else MaterialTheme.colorScheme.surfaceColorAtElevation(8.dp).copy(alpha = 0.94f),
         tonalElevation = if (isOled) 0.dp else 6.dp,
         shadowElevation = if (isOled) 0.dp else 8.dp,
@@ -1900,7 +1902,7 @@ fun ZoomControlPill(
 
             Surface(
                 onClick = onResetZoom,
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = if (isOled) Color(0xFF161616) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
                 modifier = Modifier.height(28.dp)
             ) {

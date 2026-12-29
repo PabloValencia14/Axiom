@@ -165,7 +165,7 @@ fun DocumentDetailsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -450,7 +450,7 @@ fun DocumentDetailsScreen(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -475,7 +475,7 @@ fun DocumentDetailsScreen(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -499,7 +499,7 @@ fun DocumentDetailsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -529,7 +529,7 @@ fun DocumentDetailsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -559,7 +559,7 @@ fun DocumentDetailsScreen(
                                     Icon(
                                         imageVector = if (isFull) Icons.Default.Star else if (isHalf) Icons.Default.StarHalf else Icons.Default.StarBorder,
                                         contentDescription = null,
-                                        tint = Color(0xFFFFB300),
+                                        tint = MaterialTheme.colorScheme.tertiary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -568,7 +568,7 @@ fun DocumentDetailsScreen(
                                     text = String.format(Locale.US, "%.1f / 5.0", r),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFFB300)
+                                    color = MaterialTheme.colorScheme.tertiary
                                 )
                             }
                             book.reviewTags?.let { tags ->
@@ -576,7 +576,7 @@ fun DocumentDetailsScreen(
                                     tags.split(",").forEach { tag ->
                                         Surface(
                                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                            shape = RoundedCornerShape(4.dp)
+                                            shape = MaterialTheme.shapes.extraSmall
                                         ) {
                                             Text(
                                                 text = tag.trim(),
@@ -592,7 +592,7 @@ fun DocumentDetailsScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
@@ -656,7 +656,7 @@ fun DocumentDetailsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -712,7 +712,7 @@ fun DocumentDetailsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {

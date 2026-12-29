@@ -108,12 +108,12 @@ fun ComicsMangaScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp)
+                        shape = MaterialTheme.shapes.large
                     )
 
                     Button(
                         onClick = { performSearch(searchQuery) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         modifier = Modifier.height(56.dp)
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null)
@@ -220,7 +220,7 @@ private fun MangaCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -454,7 +454,7 @@ private fun MangaChaptersSheet(
                             val titleText = if (chTitle != null) "$chLabel: $chTitle" else chLabel
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {

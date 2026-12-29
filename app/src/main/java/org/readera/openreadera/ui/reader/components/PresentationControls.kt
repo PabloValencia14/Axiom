@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -94,7 +93,7 @@ fun PresentationControlBar(
 ) {
     Surface(
         modifier = Modifier.widthIn(max = 760.dp),
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = Color(0xE61B1B20),
         contentColor = Color.White,
         shadowElevation = 10.dp,
@@ -153,7 +152,7 @@ fun PresentationControlBar(
                     .size(48.dp)
                     .background(
                         if (isLaserPointerEnabled) Color(0xFFFF2E2E).copy(alpha = 0.22f) else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.medium
                     )
             ) {
                 Icon(
@@ -168,7 +167,7 @@ fun PresentationControlBar(
                     .size(48.dp)
                     .background(
                         if (isPenEnabled) Color(0xFF4D9FFF).copy(alpha = 0.22f) else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.medium
                     )
             ) {
                 Icon(

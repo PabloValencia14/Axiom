@@ -52,6 +52,52 @@ class DocumentAssistantTest {
 
     @After fun tearDown() { SecretCipher.keyProvider = originalKeyProvider }
 
+    @Test fun `library queries only return matching active books without paths or notes`() = runBlocking {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, org.readera.openreadera.data.db.AppDatabase::class.java).build()
+        try {
+            val repo = org.readera.openreadera.data.repository.BookRepository(
+                db.bookDao(), db.bookmarkDao(), db.quoteDao(), db.collectionDao(), db.searchHistoryDao()
+            )
+            val book = org.readera.openreadera.data.model.Book(title = "Atlas", filePath = "/private/atlas.pdf",
+                annotation = "private note", format = "PDF", isFavorite = true, progressPercent = 42f)
+            repo.insertBook(book)
+            repo.insertBook(book.copy(title = "Atlas eliminado", syncId = "trash", isTrash = true))
+            repo.insertBook(book.copy(title = "Atlas secundario", syncId = "second", isFavorite = false))
+            responses += 200 to sse(call("lib", "buscar_biblioteca", """{"texto":"atlas","filtro":"favoritos","inicio":0}"""))
+            responses += 200 to answer("Atlas")
+            val router = OpenRouterClient(org.readera.openreadera.data.security.OpenRouterKeyStore(context))
+            LibraryAssistant(repo, client, router).answer(model, emptyList(), "Atlas", {}, {})
+            val output = JSONObject(toolOutput(1, "lib"))
+            assertEquals(1, output.getInt("coincidencias"))
+            assertEquals(42, output.getJSONArray("libros").getJSONObject(0).getInt("porcentaje"))
+            assertFalse("private" in output.toString())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun `model settings survive tool calls and stay within the catalog`() = runBlocking {
+        val catalog = ChatGptModel.fromCatalog(JSONObject("""{
+            "slug":"test","default_reasoning_level":"medium",
+            "supported_reasoning_levels":[{"effort":"medium"},{"effort":"max"}],
+            "service_tiers":[{"id":"priority"}]
+        }"""))
+        assertEquals("medium", catalog.defaultEffort)
+        val helper = assistant(FakeDocument(listOf("texto")))
+        responses += 200 to sse(call("c1", "leer_paginas", """{"desde":1,"hasta":1}"""))
+        responses += 200 to answer("ok")
+        helper.answerWithChatGpt(catalog.configured("max", true), emptyList(), AiQuestion("?"), {}, {})
+        assertEquals(2, bodies.size)
+        bodies.forEach {
+            assertEquals("max", it.getJSONObject("reasoning").getString("effort"))
+            assertEquals("priority", it.getString("service_tier"))
+        }
+        responses += 200 to answer("ok")
+        helper.answerWithChatGpt(model.configured("max", true), emptyList(), AiQuestion("?"), {}, {})
+        assertFalse(bodies.last().has("reasoning"))
+        assertFalse(bodies.last().has("service_tier"))
+    }
+
     @Test fun `answers after searching and reading pages at the end of a long document`() = runBlocking {
         val document = FakeDocument(List(300) { page ->
             if (page == 287) "El experimento de fotosíntesis dio un rendimiento del 42 %." else "Relleno común $page. ".repeat(60)

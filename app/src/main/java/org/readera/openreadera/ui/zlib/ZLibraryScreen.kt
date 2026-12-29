@@ -112,7 +112,7 @@ fun ZLibraryScreen(
                             focusManager.clearFocus()
                             viewModel.search()
                         }),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -352,7 +352,7 @@ fun ZLibBookCard(
     val isCompleted = isLocalFileExisting
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         ),
@@ -439,7 +439,7 @@ fun ZLibBookCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = Color(book.source.badgeColor).copy(alpha = 0.18f)
                         ) {
                             Text(
@@ -462,7 +462,7 @@ fun ZLibBookCard(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Text(
@@ -484,7 +484,7 @@ fun ZLibBookCard(
 
                         if (book.rating.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(11.dp))
+                                Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(11.dp))
                                 Spacer(modifier = Modifier.width(1.dp))
                                 Text(book.rating.replace("★", "").trim(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), fontWeight = FontWeight.Bold)
                             }

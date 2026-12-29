@@ -80,6 +80,7 @@ fun AppNavHost(
 
             LibraryScreen(
                 viewModel = libraryViewModel,
+                onOpenAssistant = { navController.navigate(Screen.LibraryChat.route) },
                 onOpenBookDetails = { bookId ->
                     navController.navigate(Screen.DocumentDetails.createRoute(bookId))
                 },
@@ -112,7 +113,8 @@ fun AppNavHost(
         composable(
             route = Screen.Reader.route,
             arguments = listOf(navArgument("bookId") { type = NavType.LongType },
-                navArgument("page") { type = NavType.IntType; defaultValue = -1 })
+                navArgument("page") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("assistant") { type = NavType.BoolType; defaultValue = false })
         ) { backStackEntry ->
             val bookId = backStackEntry.arguments?.getLong("bookId") ?: 0L
             val readerViewModel = viewModel<ReaderViewModel>(
@@ -134,6 +136,12 @@ fun AppNavHost(
 
             ReaderScreen(
                 viewModel = readerViewModel,
+                openAssistant = backStackEntry.arguments?.getBoolean("assistant") == true,
+                onOpenChat = { id ->
+                    navController.navigate(if (id == 0L) Screen.LibraryChat.route else Screen.Reader.chatRoute(id)) {
+                        launchSingleTop = true
+                    }
+                },
                 onBack = { navController.popBackStack() },
                 onOpenDocumentDetails = {
                     navController.navigate(Screen.DocumentDetails.createRoute(bookId))
@@ -141,6 +149,22 @@ fun AppNavHost(
                 onOpenReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) },
                 onOpenAppSettings = { navController.navigate(Screen.Settings.route) },
                 isWindowed = isWindowed
+            )
+        }
+
+        composable(Screen.LibraryChat.route) {
+            val chatScope = rememberCoroutineScope()
+            val controller = androidx.compose.runtime.remember {
+                org.readera.openreadera.ui.reader.AiAssistantController(app, chatScope, 0L, app.repository) { null }
+            }
+            org.readera.openreadera.ui.reader.components.AiAssistantSheet(
+                controller = controller, documentTitle = "Mi biblioteca", sourcePath = "", onCopy = {},
+                currentPage = 0, pageCount = 0, selectedText = null, selectedPage = 0,
+                onSelectedTextUsed = {}, onOpenPage = {}, onSaveNote = { _, _, _ -> },
+                onOpenChat = { id -> if (id > 0) navController.navigate(Screen.Reader.chatRoute(id)) },
+                onOpenDetails = { id -> navController.navigate(Screen.DocumentDetails.createRoute(id)) },
+                onOpenSettings = { navController.navigate(Screen.Settings.route) },
+                onDismiss = { navController.popBackStack() }
             )
         }
 

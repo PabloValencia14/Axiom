@@ -110,7 +110,7 @@ fun ReadingStatsScreen(
                         value = "${completed.size}",
                         subtext = "Completados al 100%",
                         icon = Icons.Default.EmojiEvents,
-                        iconColor = Color(0xFFF59E0B)
+                        iconColor = MaterialTheme.colorScheme.tertiary
                     )
                 }
             }
@@ -149,7 +149,7 @@ fun ReadingStatsScreen(
                     value = "${completed.size}",
                     subtext = "Completados al 100%",
                     icon = Icons.Default.EmojiEvents,
-                    iconColor = Color(0xFFF59E0B)
+                    iconColor = MaterialTheme.colorScheme.tertiary
                 )
             }
         }
@@ -285,7 +285,7 @@ fun ReadingStatsScreen(
 private fun StreakHeroCard(streak: Int, bestStreak: Int) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Column(
@@ -326,7 +326,7 @@ private fun MetricCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(
@@ -366,7 +366,7 @@ private fun BadgeCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = if (achieved) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f)
         )
@@ -385,7 +385,7 @@ private fun BadgeCard(
                 color = if (achieved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
             )
             Surface(
-                shape = RoundedCornerShape(4.dp),
+                shape = MaterialTheme.shapes.extraSmall,
                 color = if (achieved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Text(

@@ -148,8 +148,23 @@ fun OpenReadEraTheme(
         else -> LightColorScheme
     }
 
+    // Keep large reading surfaces neutral even with vivid Android wallpaper colors.
+    val neutral = if (isDark) DarkColorScheme else LightColorScheme
+    val scheme = if (dynamicColor && appThemeMode != AppThemeMode.OLED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        colorScheme.copy(
+            background = neutral.background, onBackground = neutral.onBackground,
+            surface = neutral.surface, onSurface = neutral.onSurface,
+            surfaceContainerLowest = neutral.surfaceContainerLowest,
+            surfaceContainerLow = neutral.surfaceContainerLow,
+            surfaceContainer = neutral.surfaceContainer,
+            surfaceContainerHigh = neutral.surfaceContainerHigh,
+            surfaceContainerHighest = neutral.surfaceContainerHighest,
+            surfaceVariant = neutral.surfaceVariant, onSurfaceVariant = neutral.onSurfaceVariant,
+            outlineVariant = neutral.outlineVariant
+        )
+    } else colorScheme
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = scheme,
         typography = Typography,
         shapes = Shapes(
             extraSmall = RoundedCornerShape(4.dp),

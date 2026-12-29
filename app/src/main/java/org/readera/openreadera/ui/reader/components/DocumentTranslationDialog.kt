@@ -162,7 +162,7 @@ fun DocumentTranslationDialog(
                 .widthIn(min = 360.dp, max = 580.dp)
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             shadowElevation = 10.dp

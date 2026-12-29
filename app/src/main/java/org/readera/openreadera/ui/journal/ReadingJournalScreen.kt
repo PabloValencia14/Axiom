@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -103,7 +102,7 @@ fun ReadingJournalScreen(
 
         // Letterboxd Profile Statistics Card
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -125,7 +124,7 @@ fun ReadingJournalScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(22.dp))
+                                Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (averageScore > 0) String.format(Locale.US, "%.1f", averageScore) else "-",
@@ -151,7 +150,7 @@ fun ReadingJournalScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("$star★", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(26.dp), color = Color(0xFFFFB300), fontWeight = FontWeight.Bold)
+                            Text("$star★", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(26.dp), color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -164,7 +163,7 @@ fun ReadingJournalScreen(
                                         .fillMaxHeight()
                                         .fillMaxWidth(fraction)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xFFFFB300))
+                                        .background(MaterialTheme.colorScheme.tertiary)
                                 )
                             }
                             Text("$count", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(28.dp).padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -186,7 +185,7 @@ fun ReadingJournalScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (averageScore > 0) String.format(Locale.US, "%.1f", averageScore) else "-",
@@ -213,7 +212,7 @@ fun ReadingJournalScreen(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("$star★", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(26.dp), color = Color(0xFFFFB300), fontWeight = FontWeight.Bold)
+                                Text("$star★", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(26.dp), color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -226,7 +225,7 @@ fun ReadingJournalScreen(
                                             .fillMaxHeight()
                                             .fillMaxWidth(fraction)
                                             .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFFFFB300))
+                                            .background(MaterialTheme.colorScheme.tertiary)
                                     )
                                 }
                                 Text("$count", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(28.dp).padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -321,7 +320,7 @@ fun JournalBookCard(
 ) {
     val isPhone = LocalConfiguration.current.screenWidthDp < 600
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -379,7 +378,7 @@ fun JournalBookCard(
                             Icon(
                                 imageVector = if (isFull) Icons.Default.Star else if (isHalf) Icons.Default.StarHalf else Icons.Default.StarBorder,
                                 contentDescription = null,
-                                tint = if (isFull || isHalf) Color(0xFFFFB300) else MaterialTheme.colorScheme.outline,
+                                tint = if (isFull || isHalf) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -388,7 +387,7 @@ fun JournalBookCard(
                             text = String.format(Locale.US, "%.1f", rating),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFB300)
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
 
@@ -398,7 +397,7 @@ fun JournalBookCard(
                             tags.split(",").take(2).forEach { t ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(4.dp)
+                                    shape = MaterialTheme.shapes.extraSmall
                                 ) {
                                     Text(
                                         text = t.trim(),
@@ -416,7 +415,7 @@ fun JournalBookCard(
             // Review text snippet
             if (!book.review.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 ) {

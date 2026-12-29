@@ -1648,7 +1648,7 @@ class ReaderViewModel(
     }
 
     val assistant: AiAssistantController by lazy(LazyThreadSafetyMode.NONE) {
-        AiAssistantController(context, viewModelScope, bookId) {
+        AiAssistantController(context, viewModelScope, bookId, repository) {
             val docEngine = engine ?: return@AiAssistantController null
             val state = _uiState.value
             Triple(docEngine, state.textLayoutGeneration, state.totalPages) to assistantDocument(docEngine, state.totalPages)

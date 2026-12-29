@@ -7,17 +7,17 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,20 +33,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -89,31 +92,12 @@ import org.readera.openreadera.ui.settings.components.ChatGptConnection
 
 private const val MAX_QUESTION_CHARS = 4_000
 
-private fun quickActions(currentPage: Int) = listOf(
-    AiPrompt("Mis anotaciones", AiQuestion("Consulta ver_anotaciones. Relaciona mis notas y subrayados con el texto original, cita las p�ginas y se�ala dudas pendientes. Si no hay notas, ind�calo.")),
-    AiPrompt("Ponme a prueba", AiQuestion("Hazme una pregunta sobre la p�gina ${currentPage + 1}. Espera mi respuesta antes de corregirme y citar el pasaje.")),
-    AiPrompt(
-        "Explica esta página",
-        AiQuestion("Explica con claridad la página ${currentPage + 1}: qué dice, qué significan sus términos difíciles y cómo encaja en el documento. Si tiene figuras o fórmulas, explícalas.")
-    ),
-    AiPrompt(
-        "Resume el documento",
-        AiQuestion("Resume el documento completo: de qué trata, sus partes principales y sus conclusiones.", wholeDocument = true)
-    ),
-    AiPrompt(
-        "Ideas clave",
-        AiQuestion("Extrae las ideas clave del documento completo, en una lista ordenada por importancia.", wholeDocument = true)
-    ),
-    AiPrompt(
-        "Preguntas de estudio",
-        AiQuestion("Escribe 8 preguntas de estudio que cubran el documento completo, cada una con su respuesta breve.", wholeDocument = true)
-    )
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiAssistantSheet(
     controller: AiAssistantController,
+    onOpenChat: (Long) -> Unit,
+    onOpenDetails: (Long) -> Unit = {},
     sourcePath: String,
     onCopy: (java.io.File) -> Unit,
     documentTitle: String,
@@ -136,55 +120,93 @@ fun AiAssistantSheet(
     }
 
     BackHandler(onBack = onDismiss)
-    var horizontal by rememberSaveable { mutableStateOf(1f) }
-    var vertical by rememberSaveable { mutableStateOf(0.5f) }
-    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(8.dp)) {
-        val width = maxWidth.coerceAtMost(560.dp)
-        val height = (maxHeight * 0.8f).coerceAtMost(660.dp)
-        val travelX = maxWidth - width
-        val travelY = maxHeight - height
-        val density = LocalDensity.current
-        val pixelsX = with(density) { travelX.toPx() }
-        val pixelsY = with(density) { travelY.toPx() }
+    val prefs = LocalContext.current.getSharedPreferences("ai_assistant_prefs", Context.MODE_PRIVATE)
+    var panelWidth by rememberSaveable { mutableStateOf(prefs.getFloat("panel_width", 560f)) }
+    var panelHeight by rememberSaveable { mutableStateOf(prefs.getFloat("panel_height", 660f)) }
+    var left by rememberSaveable { mutableStateOf<Float?>(null) }
+    var top by rememberSaveable { mutableStateOf<Float?>(null) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val frame = if (controller.isLibrary) Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .then(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) else Modifier.fillMaxSize()
+    BoxWithConstraints(frame.navigationBarsPadding().imePadding().padding(8.dp)) {
+        val full = expanded || controller.isLibrary
+        val width = if (full) maxWidth else panelWidth.dp.coerceAtMost(maxWidth)
+        val height = if (full) maxHeight else panelHeight.dp.coerceAtMost(maxHeight)
+        val travelX = (maxWidth - width).value
+        val travelY = (maxHeight - height).value
+        val x = (left ?: travelX).coerceIn(0f, travelX)
+        val y = (top ?: travelY / 2).coerceIn(0f, travelY)
+        val maxW = maxWidth.value
+        val maxH = maxHeight.value
+        val density = LocalDensity.current.density
         Surface(
-            modifier = Modifier.offset(x = travelX * horizontal, y = travelY * vertical).size(width, height),
-            shape = RoundedCornerShape(20.dp),
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp
+            modifier = Modifier.offset(x.dp, y.dp).size(width, height),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 4.dp
         ) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                Text(
-                    "Arrastra para mover el chat",
-                    modifier = Modifier.fillMaxWidth().pointerInput(pixelsX, pixelsY) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).padding(bottom = if (controller.isLibrary) 0.dp else 14.dp)) {
+                if (controller.isLibrary) Spacer(Modifier.height(12.dp)) else Box(
+                    modifier = Modifier.fillMaxWidth().height(28.dp)
+                        .semantics { contentDescription = "Mover chat" }.pointerInput(travelX, travelY) {
                         detectDragGestures { change, amount ->
                             change.consume()
-                            if (pixelsX > 0) horizontal = (horizontal + amount.x / pixelsX).coerceIn(0f, 1f)
-                            if (pixelsY > 0) vertical = (vertical + amount.y / pixelsY).coerceIn(0f, 1f)
+                            left = ((left ?: travelX).coerceIn(0f, travelX) + amount.x / density).coerceIn(0f, travelX)
+                            top = ((top ?: travelY / 2).coerceIn(0f, travelY) + amount.y / density).coerceIn(0f, travelY)
                         }
-                    }.padding(vertical = 8.dp),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Header(state, controller, documentTitle, onDismiss)
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(46.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp)))
+                }
+                Header(state, controller, documentTitle, currentPage, pageCount, onOpenChat, onDismiss)
                 if (state.provider == null) {
                     Setup(onOpenSettings, Modifier.weight(1f))
                 } else {
-                    Text(
-                        if (state.provider == AiProvider.CHATGPT) "P�gina ${currentPage + 1} de $pageCount � Consulta cualquier p�gina o tus notas"
-                        else "P�gina ${currentPage + 1} de $pageCount � OpenRouter usa fragmentos",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
-                    )
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     state.proposal?.let { edit ->
                         androidx.compose.runtime.key(edit) { ProposalReview(edit, sourcePath, controller::discardProposal, onCopy) }
                     }
-                    Conversation(state, controller, pageCount, currentPage, onOpenPage, onSaveNote, onOpenSettings, Modifier.weight(1f))
-                    Composer(state, controller, currentPage, selectedText, selectedPage, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
+                    Conversation(state, controller, pageCount, currentPage, onOpenPage, onSaveNote, onOpenSettings, onOpenChat, onOpenDetails, Modifier.weight(1f))
+                    Composer(state, controller, onOpenChat, sourcePath.endsWith(".pdf", true), currentPage, selectedText, selectedPage, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
+                }
+                }
+                if (!controller.isLibrary) {
+                    Icon(
+                        Icons.Default.OpenInFull,
+                        contentDescription = if (expanded) "Restaurar chat" else "Redimensionar o ampliar chat",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.BottomEnd).size(36.dp)
+                            .clickable { expanded = !expanded }
+                            .pointerInput(maxW, maxH, expanded) {
+                                if (expanded) return@pointerInput
+                                detectDragGestures(
+                                    onDragEnd = {
+                                        prefs.edit().putFloat("panel_width", panelWidth).putFloat("panel_height", panelHeight).apply()
+                                    }
+                                ) { change, delta ->
+                                    change.consume()
+                                    val oldW = panelWidth.coerceAtMost(maxW)
+                                    val oldH = panelHeight.coerceAtMost(maxH)
+                                    val anchorX = (left ?: maxW - oldW).coerceIn(0f, maxW - oldW)
+                                    val anchorY = (top ?: (maxH - oldH) / 2).coerceIn(0f, maxH - oldH)
+                                    panelWidth = (oldW + delta.x / density).coerceIn(minOf(340f, maxW), maxW)
+                                    panelHeight = (oldH + delta.y / density).coerceIn(minOf(360f, maxH), maxH)
+                                    left = anchorX.coerceAtMost(maxW - panelWidth)
+                                    top = anchorY.coerceAtMost(maxH - panelHeight)
+                                }
+                            }.padding(9.dp)
+                    )
                 }
             }
         }
     }
 
     state.pendingConsent?.let { pending ->
-        ConsentDialog(state.provider, controller::cancelConsent) {
+        ConsentDialog(controller.isLibrary, state.provider, controller::cancelConsent) {
             controller.confirmConsent()
             if (pending == draftPrompt(draft, selectedText, selectedPage)) clearDraft()
         }
@@ -192,16 +214,16 @@ fun AiAssistantSheet(
 }
 
 @Composable
-private fun Header(state: AiAssistantState, controller: AiAssistantController, title: String, onDismiss: () -> Unit) {
+private fun Header(state: AiAssistantState, controller: AiAssistantController, title: String, currentPage: Int, pageCount: Int, onOpenChat: (Long) -> Unit, onDismiss: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Asistente", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (controller.isLibrary) "Asistente de lectura" else "Página ${currentPage + 1} de $pageCount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        if (state.provider != null) ModelPicker(state, controller)
+        ChatHistory(controller, onOpenChat)
         if (state.messages.isNotEmpty()) {
             var confirm by remember { mutableStateOf(false) }
             IconButton(onClick = { confirm = true }) {
@@ -219,41 +241,6 @@ private fun Header(state: AiAssistantState, controller: AiAssistantController, t
     }
 }
 
-@Composable
-private fun ModelPicker(state: AiAssistantState, controller: AiAssistantController) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }, enabled = !state.isRunning) {
-            Text(
-                if (state.provider == AiProvider.CHATGPT) state.model?.displayName ?: AiProvider.CHATGPT.displayName
-                else AiProvider.OPENROUTER.displayName,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)
-            )
-            Icon(Icons.Default.ArrowDropDown, contentDescription = "Elegir modelo")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            @Composable
-            fun option(label: String, selected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
-                text = { Text(label) },
-                trailingIcon = { if (selected) Icon(Icons.Default.Check, contentDescription = "Seleccionado") },
-                onClick = { open = false; onClick() }
-            )
-            if (AiProvider.CHATGPT in state.providers) {
-                val active = state.provider == AiProvider.CHATGPT
-                if (state.models.isEmpty()) {
-                    option(AiProvider.CHATGPT.displayName, active) { controller.selectProvider(AiProvider.CHATGPT) }
-                } else state.models.forEach { model ->
-                    option("ChatGPT · ${model.displayName}", active && model == state.model) { controller.selectModel(model) }
-                }
-            }
-            if (AiProvider.OPENROUTER in state.providers) {
-                option("OpenRouter · gratuito", state.provider == AiProvider.OPENROUTER) {
-                    controller.selectProvider(AiProvider.OPENROUTER)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun Setup(onOpenSettings: () -> Unit, modifier: Modifier) {
@@ -276,6 +263,8 @@ private fun Conversation(
     onOpenPage: (Int) -> Unit,
     onSaveNote: (String, String, Int) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenChat: (Long) -> Unit,
+    onOpenDetails: (Long) -> Unit,
     modifier: Modifier
 ) {
     val listState = rememberLazyListState()
@@ -294,8 +283,10 @@ private fun Conversation(
     LazyColumn(state = listState, modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (state.messages.isEmpty()) item(key = "empty") {
             Text(
-                if (state.provider == AiProvider.CHATGPT) {
-                    "Puedo buscar en todo el documento, leer y mirar sus páginas y consultar tus notas. Las respuestas citan la página: tócala para ir a ella."
+                if (controller.isLibrary) {
+                    "Busca por autor o título, organiza tus próximas lecturas o revisa tu progreso."
+                } else if (state.provider == AiProvider.CHATGPT) {
+                    "Pregunta sobre el documento o pulsa + para resumirlo, estudiar o consultar tus notas."
                 } else {
                     "OpenRouter recibe los fragmentos más relacionados con tu pregunta, no el documento completo si es largo. Las respuestas citan la página: tócala para ir a ella."
                 },
@@ -305,7 +296,10 @@ private fun Conversation(
         }
         items(state.messages, key = AiMessage::id) { message ->
             val text = remember(message, pageCount) { controller.displayText(message, pageCount) }
-            if (message.isUser) UserMessage(text) else Answer(text, ::openPage) {
+            if (message.isUser) UserMessage(text) else if (controller.isLibrary) {
+                Answer(text, ::openPage, null)
+                LibraryLinks(text, controller, onOpenChat, onOpenDetails)
+            } else Answer(text, ::openPage) {
                 val question = state.messages.lastOrNull { it.id < message.id && it.isUser }?.text.orEmpty()
                 val page = AiCitations.find(text).firstOrNull()?.page?.minus(1)?.takeIf { it in 0 until pageCount } ?: currentPage
                 onSaveNote(question, text, page)
@@ -337,18 +331,20 @@ private fun Conversation(
 private fun UserMessage(text: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(
-            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(start = 40.dp)
         ) {
             SelectionContainer {
-                Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Answer(text: String, onPage: (Int) -> Unit, onSave: () -> Unit) {
+private fun Answer(text: String, onPage: (Int) -> Unit, onSave: (() -> Unit)?) {
     val context = LocalContext.current
     Column {
         SelectionContainer { AiMarkdown(text, onPage) }
@@ -358,7 +354,7 @@ private fun Answer(text: String, onPage: (Int) -> Unit, onSave: () -> Unit) {
                 clipboard.setPrimaryClip(ClipData.newPlainText("Respuesta de Axiom", text))
                 Toast.makeText(context, "Respuesta copiada", Toast.LENGTH_SHORT).show()
             }) { Icon(Icons.Default.ContentCopy, contentDescription = "Copiar respuesta", modifier = Modifier.size(18.dp)) }
-            IconButton(onClick = {
+            if (onSave != null) IconButton(onClick = {
                 onSave()
                 Toast.makeText(context, "Guardada en tus notas", Toast.LENGTH_SHORT).show()
             }) { Icon(Icons.Default.EditNote, contentDescription = "Guardar como nota", modifier = Modifier.size(20.dp)) }
@@ -379,6 +375,8 @@ private fun draftPrompt(draft: String, selectedText: String?, currentPage: Int):
 private fun Composer(
     state: AiAssistantState,
     controller: AiAssistantController,
+    onOpenChat: (Long) -> Unit,
+    pdf: Boolean,
     currentPage: Int,
     selectedText: String?,
     selectedPage: Int,
@@ -390,42 +388,59 @@ private fun Composer(
     fun send() {
         if ((input.isNotBlank() || selectedText != null) && controller.ask(draftPrompt(input, selectedText, selectedPage))) onSent()
     }
-    Column(modifier = Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (selectedText == null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                quickActions(currentPage).filter { state.provider == AiProvider.CHATGPT || it.label != "Mis anotaciones" }.forEach { action ->
-                    AssistChip(onClick = { controller.ask(action) }, enabled = !state.isRunning, label = { Text(action.label) })
+    var actionsOpen by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(6.dp)) {
+            if (selectedText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "«$selectedText»", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onSelectedTextUsed) { Icon(Icons.Default.Close, contentDescription = "Quitar fragmento") }
                 }
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "«$selectedText»", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onSelectedTextUsed) { Icon(Icons.Default.Close, contentDescription = "Quitar fragmento") }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent
+                ),
                 value = input,
                 onValueChange = { onInputChange(it.take(MAX_QUESTION_CHARS)) },
-                placeholder = { Text(if (selectedText == null) "Pregunta sobre el documento" else "Pregunta sobre el fragmento") },
-                maxLines = 5,
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.weight(1f)
+                placeholder = { Text(if (controller.isLibrary) "Pregunta sobre tu biblioteca" else if (selectedText == null) "Pregunta sobre el documento" else "Pregunta sobre el fragmento") },
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.width(8.dp))
-            if (state.isRunning) {
-                FilledIconButton(onClick = controller::stop, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Stop, contentDescription = "Parar respuesta")
-                }
-            } else {
-                FilledIconButton(onClick = ::send, enabled = input.isNotBlank() || selectedText != null, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (selectedText != null) "Enviar fragmento" else "Enviar pregunta")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { actionsOpen = true }, enabled = !state.isRunning
+                ) { Icon(Icons.Default.Add, contentDescription = "Acciones del asistente") }
+                if (actionsOpen) AssistantActions(
+                    library = controller.isLibrary, pdf = pdf && state.provider == AiProvider.CHATGPT,
+                    chatGpt = state.provider == AiProvider.CHATGPT, page = currentPage,
+                    selection = selectedText, dismiss = { actionsOpen = false },
+                    openLibrary = { onOpenChat(0L) },
+                    draft = onInputChange,
+                    ask = { action ->
+                        if (selectedText != null) {
+                            onInputChange(action.question.prompt)
+                        } else controller.ask(action)
+                    }
+                )
+                AssistantSelectors(state, controller, Modifier.weight(1f))
+                if (state.isRunning) {
+                    FilledIconButton(onClick = controller::stop, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Stop, contentDescription = "Parar respuesta")
+                    }
+                } else {
+                    FilledIconButton(onClick = ::send, enabled = input.isNotBlank() || selectedText != null, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = if (selectedText != null) "Enviar fragmento" else "Enviar pregunta")
+                    }
                 }
             }
         }
@@ -452,7 +467,7 @@ private fun ErrorCard(error: AiErrorKind, provider: AiProvider?, onRetry: () -> 
     }
     val needsSettings = error in setOf(AiErrorKind.NOT_CONFIGURED, AiErrorKind.SESSION_EXPIRED, AiErrorKind.PLAN_NOT_ENABLED)
     Surface(
-        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -466,13 +481,15 @@ private fun ErrorCard(error: AiErrorKind, provider: AiProvider?, onRetry: () -> 
 }
 
 @Composable
-private fun ConsentDialog(provider: AiProvider?, onCancel: () -> Unit, onConfirm: () -> Unit) {
+private fun ConsentDialog(library: Boolean, provider: AiProvider?, onCancel: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Enviar a ${provider?.displayName.orEmpty()}") },
         text = {
             Text(
-                if (provider == AiProvider.CHATGPT) {
+                if (library) {
+                    "Para responder, Axiom enviará a ${provider?.displayName} tu consulta, el historial de este chat y datos del catálogo como títulos, autores, favoritos y progreso. Esta elección se guarda para el chat de biblioteca."
+                } else if (provider == AiProvider.CHATGPT) {
                     "Para responder, Axiom enviará a OpenAI tus preguntas y las partes de este documento que necesite el asistente, incluidas imágenes de páginas y tus subrayados y notas. Axiom no volverá a preguntar para este documento."
                 } else {
                     "Para responder, Axiom enviará a OpenRouter tus preguntas, fragmentos del texto de este documento y la conversación anterior, que puede incluir tus subrayados y notas. Axiom no volverá a preguntar para este documento."
@@ -495,15 +512,15 @@ private fun ProposalReview(edit: org.readera.openreadera.data.ai.PdfProposal, pa
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { image = it }
     var review by remember { mutableStateOf(true) }
-    OutlinedButton(onClick = { review = true }) { Text("Revisar ${edit.type} � p�g. ${edit.page}") }
+    OutlinedButton(onClick = { review = true }) { Text("Revisar ${edit.type} · pág. ${edit.page}") }
     if (review) AlertDialog(
         onDismissRequest = { if (!busy) review = false },
-        title = { Text("A�adir ${edit.type} � p�g. ${edit.page}") },
+        title = { Text("Añadir ${edit.type} · pág. ${edit.page}") },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text("Posici�n desde arriba a la izquierda � ${edit.x / 10f} %, ${edit.y / 10f} %")
-                Text("Tama�o � ${edit.width / 10f} % � ${edit.height / 10f} %")
-                if (edit.type == "referencia") Text("Enlace a la p�gina ${edit.target}")
+                Text("Posición desde arriba a la izquierda · ${edit.x / 10f} %, ${edit.y / 10f} %")
+                Text("Tamaño · ${edit.width / 10f} % × ${edit.height / 10f} %")
+                if (edit.type == "referencia") Text("Enlace a la página ${edit.target}")
                 if (edit.type == "imagen") {
                     TextButton(enabled = !busy, onClick = { picker.launch("image/*") }) {
                         Text(if (image == null) "Elegir imagen" else "Cambiar imagen seleccionada")
@@ -518,7 +535,7 @@ private fun ProposalReview(edit: org.readera.openreadera.data.ai.PdfProposal, pa
                     }
                 } else Text(edit.content)
                 Text("Se superpone al contenido en una copia de la biblioteca. El original se conserva.")
-                if (error) Text("No se pudo guardar. Revisa el espacio para el texto, la imagen o si el PDF est� firmado, protegido o girado.")
+                if (error) Text("No se pudo guardar. Revisa el espacio para el texto, la imagen o si el PDF está firmado, protegido o girado.")
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Descartar") } },
@@ -529,13 +546,13 @@ private fun ProposalReview(edit: org.readera.openreadera.data.ai.PdfProposal, pa
                     try {
                         val copy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { edit.save(context, path, image) }
                         onCopy(copy)
-                        Toast.makeText(context, "Copia guardada � ${copy.name}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Copia guardada · ${copy.name}", Toast.LENGTH_LONG).show()
                         dismiss()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { error = true }
                     finally { busy = false }
                 }
-            }) { Text(if (busy) "Guardando�" else "Crear copia") }
+            }) { Text(if (busy) "Guardando…" else "Crear copia") }
         }
     )
 }

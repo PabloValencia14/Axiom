@@ -90,6 +90,7 @@ fun LibraryScreen(
     onOpenReader: (Long) -> Unit = {},
     onOpenMatch: (Long, Int) -> Unit = { id, _ -> onOpenReader(id) },
     onOpenFile: (Uri) -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -428,7 +429,7 @@ fun LibraryScreen(
                 ) {
                     Surface(
                         modifier = Modifier.size(40.dp),
-                        shape = RoundedCornerShape(11.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = Color.White
                     ) {
                         Icon(
@@ -549,6 +550,9 @@ fun LibraryScreen(
                             }
                         },
                         actions = {
+                            IconButton(onClick = onOpenAssistant) {
+                                Icon(Icons.Outlined.AutoAwesome, "Asistente de biblioteca")
+                            }
                             val isBookListSection = state.selectedCollection != null ||
                                 state.selectedAuthor != null ||
                                 state.selectedSeries != null ||
@@ -931,7 +935,7 @@ fun LibraryScreen(
                                     },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = MaterialTheme.shapes.medium
                                 )
 
                                 // Search History
@@ -1670,9 +1674,9 @@ private fun BookGridView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(if (isCompact) 56.dp else 100.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .clickable { onBackTileClick() },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1925,9 +1929,9 @@ private fun LibraryBookCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MaterialTheme.shapes.small)
                 .clickable { onClick() },
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.small,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1943,7 +1947,7 @@ private fun LibraryBookCard(
                     modifier = Modifier
                         .width(44.dp)
                         .height(64.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(MaterialTheme.shapes.extraSmall)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .clickable { onOpenReader() },
                     contentAlignment = Alignment.Center
@@ -2005,7 +2009,7 @@ private fun LibraryBookCard(
                     ) {
                         Surface(
                             color = if (isReadable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(4.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             border = if (!isReadable) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
                         ) {
                             Text(
@@ -2050,7 +2054,7 @@ private fun LibraryBookCard(
         }
     } else {
         Column(Modifier.fillMaxWidth()) {
-            val shape = RoundedCornerShape(12.dp)
+            val shape = MaterialTheme.shapes.medium
             val palette = MaterialTheme.colorScheme
             val tone = listOf(palette.primaryContainer, palette.secondaryContainer, palette.tertiaryContainer)
                 .get(book.title.hashCode().mod(3))
@@ -2108,7 +2112,7 @@ private fun AuthorsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectAuthor(author) },
-                shape = RoundedCornerShape(8.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Row(
@@ -2147,7 +2151,7 @@ private fun SeriesView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectSeries(s) },
-                shape = RoundedCornerShape(8.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Row(
@@ -2190,7 +2194,7 @@ private fun CollectionsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectCollection(coll) },
-                shape = RoundedCornerShape(8.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Row(
@@ -2213,7 +2217,7 @@ private fun CollectionsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onCreateNewCollection() },
-                shape = RoundedCornerShape(8.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Row(
@@ -2248,7 +2252,7 @@ private fun FormatsView(
                 .fillMaxWidth()
                 .padding(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = RoundedCornerShape(12.dp)
+            shape = MaterialTheme.shapes.medium
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -2277,9 +2281,9 @@ private fun FormatsView(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable(enabled = fmt.bookCount > 0) { onSelectFormat(fmt) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
                         containerColor = if (fmt.bookCount > 0) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
                     ),
@@ -2316,7 +2320,7 @@ private fun FormatsView(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = if (isReadable) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
@@ -2363,7 +2367,7 @@ private fun FoldersView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onSelectFolder(folder) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Row(
@@ -2480,7 +2484,7 @@ private fun TrashGridView(
         items(books, key = { it.id }) { book ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -2715,7 +2719,7 @@ private fun QuoteLibraryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onOpen() },
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
@@ -2791,7 +2795,7 @@ private fun QuoteLibraryCard(
 
                 // Highlighted quote text
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = quoteColor.copy(alpha = 0.15f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2808,7 +2812,7 @@ private fun QuoteLibraryCard(
                 if (quote.note.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth()
                     ) {

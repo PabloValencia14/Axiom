@@ -287,7 +287,7 @@ fun TocBookmarksSheet(
                                                 onNavigateToPage(quote.page)
                                                 onDismiss()
                                             },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = MaterialTheme.shapes.medium,
                                         colors = CardDefaults.cardColors(
                                             containerColor = quoteColor.copy(alpha = 0.12f)
                                         )
@@ -372,7 +372,7 @@ fun TocBookmarksSheet(
                                             if (quote.note.isNotBlank()) {
                                                 Spacer(modifier = Modifier.height(6.dp))
                                                 Surface(
-                                                    shape = RoundedCornerShape(8.dp),
+                                                    shape = MaterialTheme.shapes.small,
                                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {

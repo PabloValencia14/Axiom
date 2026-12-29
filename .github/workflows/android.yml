@@ -26,6 +26,8 @@ jobs:
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: ./gradlew testDebugUnitTest
       - name: Assemble debug APK and instrumented tests
         run: ./gradlew assembleDebug assembleDebugAndroidTest

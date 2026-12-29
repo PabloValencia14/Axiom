@@ -66,6 +66,11 @@ class AiConversationStore(private val directory: File) {
         }
     }
 
+    fun recentIds(): List<Long> = directory.listFiles().orEmpty()
+        .filter { it.isFile && it.extension == "json" }
+        .sortedByDescending { it.lastModified() }
+        .mapNotNull { it.nameWithoutExtension.toLongOrNull() }
+
     private fun file(bookId: Long) = AtomicFile(File(directory, "$bookId.json"))
 
     private companion object {

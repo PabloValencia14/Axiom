@@ -40,6 +40,7 @@ data class AiAssistantState(
     val provider: AiProvider? = null,
     val models: List<ChatGptModel> = emptyList(),
     val model: ChatGptModel? = null,
+    val favorites: Set<String> = emptySet(),
     val isRunning: Boolean = false,
     val status: String = "",
     val streamingText: String = "",
@@ -54,10 +55,12 @@ data class AiPrompt(val label: String, val question: AiQuestion)
 class AiAssistantController(
     context: Context,
     private val scope: CoroutineScope,
-    private val bookId: Long,
+    val bookId: Long,
+    private val repository: org.readera.openreadera.data.repository.BookRepository,
     /** Null until the document is open. The key changes whenever page numbers may have changed. */
     private val openDocument: () -> Pair<Any, AiDocument>?
 ) {
+    val isLibrary get() = bookId == 0L
     private val auth = ChatGptAuth.get(context)
     private val chatGpt = ChatGptClient(auth)
     private val keyStore = OpenRouterKeyStore(context)
@@ -97,6 +100,7 @@ class AiAssistantController(
             _state.update { current ->
                 current.copy(
                     providers = available,
+                    favorites = preferences.getStringSet(KEY_FAVORITES, emptySet()).orEmpty().toSet(),
                     provider = available.firstOrNull { it.name == saved } ?: available.firstOrNull(),
                     models = if (auth.isReady) current.models else emptyList(),
                     model = if (auth.isReady) current.model else null
@@ -108,16 +112,59 @@ class AiAssistantController(
         }
     }
 
+    data class HistoryItem(val id: Long, val title: String, val preview: String)
+
+    suspend fun history(): List<HistoryItem> = withContext(SAVE_DISPATCHER) {
+        val books = repository.getAllBooksList().filterNot { it.isTrash }.associateBy { it.id }
+        val current = _state.value.messages
+        val ids = store.recentIds()
+        val ordered = if (current.isEmpty()) ids else listOf(bookId) + (ids - bookId)
+        ordered.mapNotNull { id ->
+            val title = if (id == 0L) "Mi biblioteca" else books[id]?.title ?: return@mapNotNull null
+            val messages = if (id == bookId) current else store.load(id).messages
+            val prompt = messages.lastOrNull { it.isUser } ?: return@mapNotNull null
+            HistoryItem(id, title, prompt.text.take(160))
+        }
+    }
+
+    suspend fun referencedBook(id: Long) = repository.getBookByIdSync(id)?.takeUnless { it.isTrash }
+
     fun selectProvider(provider: AiProvider) {
         preferences.edit().putString(KEY_PROVIDER, provider.name).apply()
         _state.update { it.copy(provider = provider, error = null) }
     }
 
     fun selectModel(model: ChatGptModel) {
-        preferences.edit().putString(KEY_MODEL, model.slug).apply()
-        selectProvider(AiProvider.CHATGPT)
-        _state.update { it.copy(model = model) }
+        val current = _state.value
+        if (current.isRunning || model !in current.models) return
+        preferences.edit().putString(KEY_MODEL, model.slug).putString(KEY_PROVIDER, AiProvider.CHATGPT.name).apply()
+        val selected = configuredModel(model)
+        _state.update { it.copy(provider = AiProvider.CHATGPT, model = selected, error = null) }
     }
+
+    fun toggleFavorite(slug: String) {
+        val favorites = _state.value.favorites
+        val updated = if (slug in favorites) favorites - slug else favorites + slug
+        preferences.edit().putStringSet(KEY_FAVORITES, updated).apply()
+        _state.update { it.copy(favorites = updated) }
+    }
+
+    fun setReasoning(effort: String?, fast: Boolean) {
+        val current = _state.value
+        val model = current.model ?: return
+        if (current.isRunning || current.provider != AiProvider.CHATGPT) return
+        val selected = model.configured(effort, fast)
+        preferences.edit()
+            .putString("effort_${model.slug}", selected.effort)
+            .putBoolean("fast_${model.slug}", selected.fast)
+            .apply()
+        _state.update { it.copy(model = selected) }
+    }
+
+    private fun configuredModel(model: ChatGptModel) = model.configured(
+        preferences.getString("effort_${model.slug}", null),
+        preferences.getBoolean("fast_${model.slug}", false)
+    )
 
     /** Returns whether the question was sent; false also while it waits for consent. */
     fun ask(prompt: AiPrompt): Boolean {
@@ -187,15 +234,22 @@ class AiAssistantController(
             val self = currentCoroutineContext()[Job]
             var failure: AiErrorKind? = null
             try {
-                val (document, helper) = currentAssistant() ?: throw AiException(AiErrorKind.GENERAL, "Document is not open")
+                val opened = if (isLibrary) null else currentAssistant() ?: throw AiException(AiErrorKind.GENERAL, "Document is not open")
                 val history = _state.value.messages.dropLast(1).map {
-                    AiTurn(it.isUser, AiCitations.relocate(if (it.isUser) it.prompt else it.text, it.pageCount, document.pageCount))
+                    AiTurn(it.isUser, AiCitations.relocate(if (it.isUser) it.prompt else it.text, it.pageCount, opened?.first?.pageCount ?: 0))
                 }
                 val onStatus = { status: String -> _state.update { if (answerJob === self) it.copy(status = status) else it } }
                 val onText = { delta: String ->
                     _state.update { if (answerJob === self) it.copy(streamingText = it.streamingText + delta) else it }
                 }
                 withContext(Dispatchers.Default) {
+                    if (opened == null) {
+                        val model = if (provider == AiProvider.CHATGPT) _state.value.model ?: loadModels() else null
+                        org.readera.openreadera.data.ai.LibraryAssistant(repository, chatGpt, openRouter)
+                            .answer(model, history, prompt.question.prompt, onStatus, onText)
+                        return@withContext
+                    }
+                    val helper = opened.second
                     when (provider) {
                         AiProvider.CHATGPT -> helper.answerWithChatGpt(
                             _state.value.model ?: loadModels(), history, prompt.question, onStatus, onText
@@ -244,8 +298,8 @@ class AiAssistantController(
     private suspend fun loadModels(): ChatGptModel {
         val models = chatGpt.models()
         val saved = preferences.getString(KEY_MODEL, null)
-        val selected = models.firstOrNull { it.slug == saved } ?: models.firstOrNull()
-            ?: throw AiException(AiErrorKind.NOT_ELIGIBLE, "The account has no available models")
+        val selected = configuredModel(models.firstOrNull { it.slug == saved } ?: models.firstOrNull()
+            ?: throw AiException(AiErrorKind.NOT_ELIGIBLE, "The account has no available models"))
         _state.update { it.copy(models = models, model = selected) }
         return selected
     }
@@ -272,6 +326,7 @@ class AiAssistantController(
         const val TAG = "AiAssistant"
         const val KEY_PROVIDER = "provider"
         const val KEY_MODEL = "chatgpt_model"
+        const val KEY_FAVORITES = "favorite_models"
         /** Single-threaded so an older snapshot never overwrites a newer one. */
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         val SAVE_DISPATCHER = Dispatchers.IO.limitedParallelism(1)

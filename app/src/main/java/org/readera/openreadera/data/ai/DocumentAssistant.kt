@@ -53,7 +53,7 @@ class DocumentAssistant(
             onStatus("Pensando…")
             var streamed = false
             val items = chatGpt.respond(
-                model.slug, INSTRUCTIONS, input, tools,
+                model, INSTRUCTIONS, input, tools,
                 allowTools = round < MAX_TOOL_ROUNDS && characters < MAX_TOOL_CHARS
             ) { delta ->
                 streamed = true
@@ -148,8 +148,8 @@ class DocumentAssistant(
             "proponer_edicion" -> {
                 if (!document.editablePdf) return "Documento no editable"
                 val edit = try { PdfProposal.parse(arguments, document.pageCount) }
-                    catch (_: Exception) { return "Datos inv�lidos. Revisa tipo, contenido y l�mites." }
-                if (propose?.invoke(edit) == true) "Pendiente de revisi�n. No se ha aplicado. El usuario debe revisar la propuesta."
+                    catch (_: Exception) { return "Datos inválidos. Revisa tipo, contenido y límites." }
+                if (propose?.invoke(edit) == true) "Pendiente de revisión. No se ha aplicado. El usuario debe revisar la propuesta."
                 else "Ya hay una propuesta pendiente. No se ha aplicado."
             }
             "continuar_pagina" -> {
@@ -157,7 +157,7 @@ class DocumentAssistant(
                 val offset = arguments.optInt("posicion", -1)
                 if (page !in 0 until document.pageCount) return invalidPage()
                 val text = document.readableText(page)
-                if (offset !in 0..text.length) return "Posici�n inv�lida"
+                if (offset !in 0..text.length) return "Posición inválida"
                 buildString { appendSlice(page, text, offset) }
             }
             "leer_paginas" -> {
@@ -211,7 +211,7 @@ class DocumentAssistant(
     private fun StringBuilder.appendSlice(page: Int, text: String, offset: Int) {
         val end = minOf(text.length, offset + MAX_PAGE_CHARS)
         appendPage(page, text.substring(offset, end).ifBlank { "(sin texto)" })
-        if (end < text.length) append("\n[contin�a con continuar_pagina, pagina=${page + 1}, posicion=$end]\n")
+        if (end < text.length) append("\n[continúa con continuar_pagina, pagina=${page + 1}, posicion=$end]\n")
     }
 
     private fun invalidPage() = "Error: el documento tiene páginas de la 1 a la ${document.pageCount}."
@@ -297,7 +297,7 @@ class DocumentAssistant(
 
         internal const val INSTRUCTIONS = "Eres el asistente de lectura de Axiom. Ayudas al usuario a entender el documento que tiene abierto.\n" +
             "- Responde en el idioma de la pregunta, de forma directa y clara. Usa Markdown sencillo: títulos cortos, listas y negrita; " +
-            "sin tablas ni enlaces. Escribe las fórmulas como texto legible, sin LaTeX.\n" +
+            "sin enlaces. Para diagramas, comparaciones o explicaciones visuales, añade un bloque de código delimitado por tres acentos graves con etiqueta html. Usa HTML semántico y CSS adaptable dentro de <style>, flex o grid, tarjetas, flechas, tablas y details/summary. Sin JavaScript, recursos externos ni formularios. Usa las variables CSS var(--primary), var(--surface), var(--text) y var(--container). Incluye una explicación breve y citas fuera del bloque.\n" +
             "- Basa la respuesta en el documento y cita la página de cada afirmación con el formato exacto [p. 12]. " +
             "Para varias páginas escribe [p. 12] [p. 15]. No inventes citas.\n" +
             "- Si el documento no contiene la respuesta, dilo. Si añades conocimiento general, indícalo.\n" +
@@ -329,17 +329,17 @@ class DocumentAssistant(
                 .put(function("leer_paginas", "Devuelve el texto completo de un rango de hasta $MAX_PAGES_PER_READ páginas.",
                     Triple("desde", "integer", "Primera página, empezando en 1"),
                     Triple("hasta", "integer", "Última página, incluida")))
-                .put(function("continuar_pagina", "Lee el siguiente fragmento de una p�gina larga.",
-                    Triple("pagina", "integer", "P�gina desde 1"), Triple("posicion", "integer", "Posici�n indicada por la lectura previa")))
+                .put(function("continuar_pagina", "Lee el siguiente fragmento de una página larga.",
+                    Triple("pagina", "integer", "Página desde 1"), Triple("posicion", "integer", "Posición indicada por la lectura previa")))
                 .put(function("ver_indice", "Devuelve el índice del documento con la página de cada apartado."))
                 .put(function("ver_anotaciones", "Devuelve los subrayados y las notas del usuario en este documento."))
             if (editable) functions.put(function("proponer_edicion",
-                "Solo por petici�n expl�cita del usuario. Superpone elementos en una copia PDF. Requiere aprobaci�n. No borra el contenido original. Una propuesta cada vez.",
-                Triple("pagina", "integer", "P�gina desde 1"), Triple("tipo", "string", "texto, imagen, tinta o referencia"),
+                "Solo por petición explícita del usuario. Superpone elementos en una copia PDF. Requiere aprobación. No borra el contenido original. Una propuesta cada vez.",
+                Triple("pagina", "integer", "Página desde 1"), Triple("tipo", "string", "texto, imagen, tinta o referencia"),
                 Triple("contenido", "string", "Texto breve o etiqueta del enlace; para tinta usa puntos x,y separados por espacios en escala 0 a 1000 dentro del recuadro; para imagen el usuario elige archivo"),
-                Triple("destino", "integer", "P�gina del enlace o 0"),
-                Triple("x", "integer", "Izquierda en mil�simas de p�gina"), Triple("y", "integer", "Arriba en mil�simas de p�gina"),
-                Triple("ancho", "integer", "Ancho en mil�simas"), Triple("alto", "integer", "Alto en mil�simas")))
+                Triple("destino", "integer", "Página del enlace o 0"),
+                Triple("x", "integer", "Izquierda en milésimas de página"), Triple("y", "integer", "Arriba en milésimas de página"),
+                Triple("ancho", "integer", "Ancho en milésimas"), Triple("alto", "integer", "Alto en milésimas")))
             if (images) functions.put(
                 function("ver_pagina", "Muestra una página como imagen, para figuras, tablas, fórmulas o páginas escaneadas.",
                     Triple("pagina", "integer", "Número de página, empezando en 1"))

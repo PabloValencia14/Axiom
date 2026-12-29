@@ -18,6 +18,18 @@ import java.io.File
 class AiConversationTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun `only complete HTML fences render and active content is removed`() {
+        val source = """<style>.node{display:grid}</style><div class="node" onclick="run()">Árbol</div><script>run()</script><iframe src="https://example.org"></iframe>"""
+        val partial = "```html\n$source"
+        assertEquals(MarkdownBlock.Code(source), parseMarkdown(partial).single())
+        assertEquals(MarkdownBlock.Visual(source), parseMarkdown("$partial\n```").single())
+        val html = org.readera.openreadera.ui.reader.components.visualDocument(source, androidx.compose.material3.lightColorScheme())
+        val parsed = org.jsoup.Jsoup.parse(html)
+        assertEquals("Árbol", parsed.select(".node").text())
+        assertEquals(true, parsed.select("iframe,script,[onclick]").isEmpty())
+        assertEquals(true, "display:grid" in html && "default-src 'none'" in html)
+    }
+
     @Test fun `conversations are kept per book and a damaged file is ignored`() {
         val store = AiConversationStore(folder.root)
         val conversation = AiConversation(

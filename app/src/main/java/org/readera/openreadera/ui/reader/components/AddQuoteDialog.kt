@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FormatQuote
@@ -78,7 +77,7 @@ fun AddQuoteDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 90.dp, max = 140.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = MaterialTheme.shapes.medium
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -91,7 +90,7 @@ fun AddQuoteDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 70.dp, max = 110.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = MaterialTheme.shapes.medium
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
