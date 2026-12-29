@@ -210,7 +210,7 @@ dependencies {
     implementation("androidx.ink:ink-strokes:1.0.0")
 
     // Navigation Compose
-    implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // Room Database
     val roomVersion = "2.8.4"
