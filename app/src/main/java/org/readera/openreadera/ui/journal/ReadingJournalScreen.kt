@@ -26,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import org.readera.openreadera.data.model.Book
-import org.readera.openreadera.ratings.BookReviewDialog
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
@@ -77,8 +76,8 @@ fun ReadingJournalScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(16.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 24.dp)
     ) {
         // Top Header
         Row(
@@ -87,9 +86,9 @@ fun ReadingJournalScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("Diario de Lecturas", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Diario de lectura", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "Tus valoraciones, estadísticas y críticas personales al estilo Letterboxd.",
+                    "Tus valoraciones, estadísticas y críticas personales de lectura.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -100,11 +99,11 @@ fun ReadingJournalScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Letterboxd Profile Statistics Card
+        // Reading profile statistics
         Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth()
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
         ) {
             if (isPhone) {
                 // Mobile: Stacked stats and histogram
@@ -199,7 +198,7 @@ fun ReadingJournalScreen(
 
                     VerticalDivider(modifier = Modifier.height(100.dp).padding(horizontal = 16.dp))
 
-                    // Right: Letterboxd Histogram
+                    // Rating distribution
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Distribución de valoraciones", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(10.dp))
@@ -239,7 +238,7 @@ fun ReadingJournalScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Filter chips
-        LazyRow(
+            LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -259,17 +258,37 @@ fun ReadingJournalScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.RateReview, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("No hay libros valorados aún.", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Abre cualquier libro, pulsa '★ Evaluar' en sus detalles y escribe tu crítica.",
+                        if (reviewedBooks.isEmpty()) "Tu diario está vacío" else "No hay reseñas con este filtro",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        when {
+                            reviewedBooks.isNotEmpty() -> "Prueba otra categoría para ver tus reseñas."
+                            books.isEmpty() -> "Añade un libro a tu biblioteca y podrás registrar una valoración o una crítica."
+                            else -> "Elige un libro de tu biblioteca para escribir tu primera valoración o crítica."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (reviewedBooks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(onClick = { selectedFilter = "Todos" }) {
+                            Text("Mostrar todas")
+                        }
+                    } else if (books.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { editingBook = books.first() }) {
+                            Icon(Icons.Default.RateReview, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Escribir primera reseña")
+                        }
+                    }
                 }
             }
         } else {
             LazyVerticalGrid(
-                columns = if (isPhone) GridCells.Fixed(1) else GridCells.Fixed(3),
+                columns = if (isPhone) GridCells.Fixed(1) else GridCells.Adaptive(280.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize()
@@ -297,7 +316,7 @@ fun ReadingJournalScreen(
 
         // Review Dialog when editing from Journal
         editingBook?.let { book ->
-            BookReviewDialog(
+            org.readera.openreadera.ratings.BookReviewDialog(
                 book = book,
                 onSaveReview = { r, rev, tags ->
                     onUpdateReview(book, r, rev, tags)
@@ -321,7 +340,7 @@ fun JournalBookCard(
     val isPhone = LocalConfiguration.current.screenWidthDp < 600
     Card(
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isPhone) Modifier.wrapContentHeight() else Modifier.height(260.dp))
@@ -333,7 +352,7 @@ fun JournalBookCard(
                     modifier = Modifier
                         .width(70.dp)
                         .height(100.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -384,10 +403,10 @@ fun JournalBookCard(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = String.format(Locale.US, "%.1f", rating),
+                            text = if (rating > 0f) String.format(Locale.US, "%.1f", rating) else "Sin puntuación",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary
+                            color = if (rating > 0f) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -395,17 +414,12 @@ fun JournalBookCard(
                     book.reviewTags?.let { tags ->
                         Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             tags.split(",").take(2).forEach { t ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    shape = MaterialTheme.shapes.extraSmall
-                                ) {
-                                    Text(
-                                        text = t.trim(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
+                                Text(
+                                    text = t.trim(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
@@ -414,19 +428,14 @@ fun JournalBookCard(
 
             // Review text snippet
             if (!book.review.isNullOrBlank()) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                Text(
+                    text = "“${book.review}”",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "“${book.review}”",
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                }
+                )
             } else {
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -444,18 +453,18 @@ fun JournalBookCard(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = onViewHardcover, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "Hardcover", modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onViewHardcover, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = "Abrir Hardcover", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onEditReview, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Editar", modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onEditReview, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Editar reseña", modifier = Modifier.size(20.dp))
                     }
                     FilledTonalButton(
                         onClick = onOpenBook,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("LEER", style = MaterialTheme.typography.labelSmall)
+                        Text("Leer", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

@@ -69,10 +69,10 @@ La traducción completa usa por defecto modelos locales de ML Kit (Google Transl
 
 ## Requisitos
 
-- JDK 17 (CI usa Temurin 17).
-- Android SDK Platform 35 y Build Tools 35.0.0.
+- JDK 25 (CI usa Temurin 25).
+- Android SDK Platform 37.0 y Build Tools 36.0.0.
 - Android NDK `27.0.12077973` y CMake 3.22.1.
-- Gradle Wrapper incluido (Gradle 8.11.1); no hace falta Gradle global.
+- Gradle Wrapper incluido (Gradle 9.7.1); no hace falta Gradle global.
 
 Configura SDK local con `local.properties` (no se versiona) o instala plataformas/herramientas desde Android Studio SDK Manager.
 

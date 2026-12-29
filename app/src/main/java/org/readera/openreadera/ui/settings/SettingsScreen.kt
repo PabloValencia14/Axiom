@@ -1,4 +1,8 @@
 package org.readera.openreadera.ui.settings
+import org.readera.openreadera.ui.theme.AxiomTabs
+import org.readera.openreadera.ui.theme.AxiomPreferenceGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readera.openreadera.OpenReadEraApplication
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,7 +45,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onTriggerScan: () -> Unit
 ) {
-    var selectedCategoryTab by remember { mutableIntStateOf(0) }
+    var selectedCategoryTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val packageInfo = remember(context) {
         try {
@@ -104,194 +108,183 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Category Tabs: General, Lectura, Otros
-            TabRow(selectedTabIndex = selectedCategoryTab) {
-                Tab(
-                    selected = selectedCategoryTab == 0,
-                    onClick = { selectedCategoryTab = 0 },
-                    text = {
-                        Text(
-                            "General",
-                            fontWeight = if (selectedCategoryTab == 0) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedCategoryTab == 1,
-                    onClick = { selectedCategoryTab = 1 },
-                    text = {
-                        Text(
-                            "Lectura",
-                            fontWeight = if (selectedCategoryTab == 1) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedCategoryTab == 2,
-                    onClick = { selectedCategoryTab = 2 },
-                    text = {
-                        Text(
-                            "Otros",
-                            fontWeight = if (selectedCategoryTab == 2) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                )
-            }
+            AxiomTabs(
+                labels = listOf("General", "Lectura", "Otros", "IA"),
+                selected = selectedCategoryTab,
+                onSelect = { selectedCategoryTab = it },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+                    .widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            )
 
             Column(
                 modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = 760.dp)
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(key(selectedCategoryTab) { rememberScrollState() })
                     .padding(vertical = 8.dp)
             ) {
                 when (selectedCategoryTab) {
                     // TAB 0: General
                     0 -> {
-                        SettingsItem(
-                            title = "Tema de la interfaz",
-                            subtitle = appThemeMode.title,
-                            icon = Icons.Default.Palette,
-                            onClick = { showAppThemeDialog = true }
-                        )
-                        SettingsSwitchItem(
-                            title = "Color dinámico (Material You)",
-                            subtitle = "Usa la paleta de colores del fondo de pantalla",
-                            checked = dynamicColor,
-                            onCheckedChange = { preferences?.updateDynamicColor(it) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        SettingsItem(
-                            title = "Examinar archivos",
-                            subtitle = "Configura escaneo y fuentes de biblioteca",
-                            icon = Icons.Default.FolderOpen,
-                            onClick = { showScanFilesDialog = true }
-                        )
-                        SettingsSwitchItem(
-                            title = "Lista compacta en biblioteca",
-                            subtitle = "Muestra portadas pequeñas y densidad optimizada",
-                            checked = libraryCompactMode,
-                            onCheckedChange = { preferences?.updateLibraryCompactMode(it) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        SettingsSwitchItem(
-                            title = "Leer el libro al comenzar",
-                            subtitle = "Continúa el último libro al iniciar la app",
-                            checked = resumeBookOnStart,
-                            onCheckedChange = { preferences?.updateResumeLastBook(it) }
-                        )
+                        AxiomPreferenceGroup("Apariencia") {
+                            SettingsItem(
+                                title = "Tema de la interfaz",
+                                subtitle = appThemeMode.title,
+                                icon = Icons.Default.Palette,
+                                onClick = { showAppThemeDialog = true }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.ColorLens,
+                                title = "Color dinámico (Material You)",
+                                subtitle = "Usa la paleta de colores del fondo de pantalla",
+                                checked = dynamicColor,
+                                onCheckedChange = { preferences?.updateDynamicColor(it) }
+                            )
+                        }
+                        AxiomPreferenceGroup("Biblioteca") {
+                            SettingsItem(
+                                title = "Examinar archivos",
+                                subtitle = "Configura escaneo y fuentes de biblioteca",
+                                icon = Icons.Default.FolderOpen,
+                                onClick = { showScanFilesDialog = true }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.ViewList,
+                                title = "Lista compacta en biblioteca",
+                                subtitle = "Muestra portadas pequeñas y densidad optimizada",
+                                checked = libraryCompactMode,
+                                onCheckedChange = { preferences?.updateLibraryCompactMode(it) }
+                            )
+                        }
+                        AxiomPreferenceGroup("Al iniciar") {
+                            SettingsSwitchItem(
+                                icon = Icons.Default.MenuBook,
+                                title = "Continuar la última lectura",
+                                subtitle = "Continúa el último libro al iniciar la app",
+                                checked = resumeBookOnStart,
+                                onCheckedChange = { preferences?.updateResumeLastBook(it) }
+                            )
+                        }
                     }
 
                     // TAB 1: Lectura
                     1 -> {
-                        SettingsItem(
-                            title = "Tema de lectura predeterminado",
-                            subtitle = when (readerSettings.theme) {
-                                ReaderColorTheme.SYSTEM -> "Sistema (Sincronizado)"
-                                ReaderColorTheme.DAY -> "Día (Claro)"
-                                ReaderColorTheme.SEPIA -> "Sepia"
-                                ReaderColorTheme.NIGHT -> "Noche (Oscuro)"
-                                ReaderColorTheme.OLED -> "Negro Puro (OLED)"
-                            },
-                            icon = Icons.Default.ColorLens,
-                            onClick = { showReaderThemeDialog = true }
-                        )
-                        SettingsItem(
-                            title = "Pasaje de hojas e Indicador de páginas",
-                            subtitle = "Paginación global, animaciones y esquemas táctiles",
-                            icon = Icons.Default.AutoStories,
-                            onClick = { showPageTurningDialog = true }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        SettingsItem(
-                            title = "Texto a voz (TTS)",
-                            subtitle = "Velocidad personalizada: ${String.format(java.util.Locale.ROOT, "%.2f", ttsSpeechRate)}x",
-                            icon = Icons.Default.VolumeUp,
-                            onClick = { showTtsSettingsDialog = true }
-                        )
-                        SettingsSwitchItem(
-                            title = "Voz neural en línea (Google)",
-                            subtitle = "Activar envía el texto leído a Google para sintetizar voz; desactivar usa la voz local de Android y no envía texto.",
-                            checked = useNeuralTtsOnline,
-                            onCheckedChange = { preferences?.updateUseNeuralTtsOnline(it) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        SettingsItem(
-                            title = "Traductor, Diccionario, Búsqueda Web",
-                            subtitle = "Integraciones con apps externas de consulta",
-                            icon = Icons.Default.Translate,
-                            onClick = { showIntegrationsDialog = true }
-                        )
-                        SettingsSwitchItem(
-                            title = "Modo pantalla completa",
-                            subtitle = "Oculta barras de estado y navegación del sistema",
-                            checked = readerSettings.fullScreen,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(fullScreen = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Brillo por arrastre",
-                            subtitle = "Ajusta el brillo deslizando en el borde izquierdo",
-                            checked = readerSettings.edgeBrightness,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(edgeBrightness = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Día-Noche táctil",
-                            subtitle = "Cambia el tema de color tocando la esquina superior izquierda",
-                            checked = readerSettings.cornerThemeToggle,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerThemeToggle = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Señalador táctil",
-                            subtitle = "Guarda marcador tocando la esquina superior derecha",
-                            checked = readerSettings.cornerBookmark,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerBookmark = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Mantener pantalla encendida",
-                            subtitle = "Evita que la pantalla se apague mientras lees",
-                            checked = readerSettings.keepScreenOn,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(keepScreenOn = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Pasar página con los botones de volumen",
-                            subtitle = "Bajar volumen avanza y subir volumen retrocede",
-                            checked = readerSettings.volumeKeysTurnPages,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(volumeKeysTurnPages = it)) }
-                        )
-                        SettingsSwitchItem(
-                            title = "Invertir cómics en modo oscuro",
-                            subtitle = "Invierte los colores de las páginas CBZ con los temas Noche y Negro Puro",
-                            checked = readerSettings.invertImagesInDark,
-                            onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(invertImagesInDark = it)) }
-                        )
+                        AxiomPreferenceGroup("Página y texto") {
+                            SettingsItem(
+                                title = "Tema de lectura predeterminado",
+                                subtitle = when (readerSettings.theme) {
+                                    ReaderColorTheme.SYSTEM -> "Sistema (Sincronizado)"
+                                    ReaderColorTheme.DAY -> "Día (Claro)"
+                                    ReaderColorTheme.SEPIA -> "Sepia"
+                                    ReaderColorTheme.NIGHT -> "Noche (Oscuro)"
+                                    ReaderColorTheme.OLED -> "Negro Puro (OLED)"
+                                },
+                                icon = Icons.Default.ColorLens,
+                                onClick = { showReaderThemeDialog = true }
+                            )
+                            SettingsItem(
+                                title = "Paso de página e indicador de progreso",
+                                subtitle = "Paginación global, animaciones y esquemas táctiles",
+                                icon = Icons.Default.AutoStories,
+                                onClick = { showPageTurningDialog = true }
+                            )
+                        }
+                        AxiomPreferenceGroup("Lectura en voz alta") {
+                            SettingsItem(
+                                title = "Texto a voz (TTS)",
+                                subtitle = "Velocidad personalizada: ${String.format(java.util.Locale.ROOT, "%.2f", ttsSpeechRate)}x",
+                                icon = Icons.Default.VolumeUp,
+                                onClick = { showTtsSettingsDialog = true }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.RecordVoiceOver,
+                                title = "Voz de Google en línea",
+                                subtitle = "Si la activas, el texto se envía a Google. Si la desactivas, Android usa la voz local.",
+                                checked = useNeuralTtsOnline,
+                                onCheckedChange = { preferences?.updateUseNeuralTtsOnline(it) }
+                            )
+                        }
+                        AxiomPreferenceGroup("Consultas") {
+                            SettingsItem(
+                                title = "Traductor, diccionario y búsqueda web",
+                                subtitle = "Integraciones con apps externas de consulta",
+                                icon = Icons.Default.Translate,
+                                onClick = { showIntegrationsDialog = true }
+                            )
+                        }
+                        AxiomPreferenceGroup("Pantalla y gestos") {
+                            SettingsSwitchItem(
+                                icon = Icons.Default.Fullscreen,
+                                title = "Modo pantalla completa",
+                                subtitle = "Oculta barras de estado y navegación del sistema",
+                                checked = readerSettings.fullScreen,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(fullScreen = it)) }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.Brightness6,
+                                title = "Brillo por arrastre",
+                                subtitle = "Ajusta el brillo deslizando en el borde izquierdo",
+                                checked = readerSettings.edgeBrightness,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(edgeBrightness = it)) }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.DarkMode,
+                                title = "Cambiar tema con un toque",
+                                subtitle = "Cambia el tema de color tocando la esquina superior izquierda",
+                                checked = readerSettings.cornerThemeToggle,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerThemeToggle = it)) }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.BookmarkBorder,
+                                title = "Señalador táctil",
+                                subtitle = "Guarda marcador tocando la esquina superior derecha",
+                                checked = readerSettings.cornerBookmark,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(cornerBookmark = it)) }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.ScreenLockPortrait,
+                                title = "Mantener pantalla encendida",
+                                subtitle = "Evita que la pantalla se apague mientras lees",
+                                checked = readerSettings.keepScreenOn,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(keepScreenOn = it)) }
+                            )
+                            SettingsSwitchItem(
+                                icon = Icons.Default.VolumeUp,
+                                title = "Pasar página con los botones de volumen",
+                                subtitle = "Bajar volumen avanza y subir volumen retrocede",
+                                checked = readerSettings.volumeKeysTurnPages,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(volumeKeysTurnPages = it)) }
+                            )
+                        }
+                        AxiomPreferenceGroup("Cómics") {
+                            SettingsSwitchItem(
+                                icon = Icons.Default.InvertColors,
+                                title = "Invertir cómics en modo oscuro",
+                                subtitle = "Invierte los colores de las páginas CBZ con los temas Noche y Negro Puro",
+                                checked = readerSettings.invertImagesInDark,
+                                onCheckedChange = { preferences?.updateReaderSwitches(readerSettings.copy(invertImagesInDark = it)) }
+                            )
+                        }
                     }
 
                     // TAB 2: Otros
                     2 -> {
-                        SettingsItem(
-                            title = "Acerca de Axiom",
-                            subtitle = "Versión $appVersionName (Open Source), novedades y licencias",
-                            icon = Icons.Default.Info,
-                            onClick = { showAboutOpenReadEraDialog = true }
-                        )
+                        AxiomPreferenceGroup("Aplicación") {
+                            SettingsItem(
+                                title = "Acerca de Axiom",
+                                subtitle = "Versión $appVersionName (Open Source), novedades y licencias",
+                                icon = Icons.Default.Info,
+                                onClick = { showAboutOpenReadEraDialog = true }
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text("Conversor MOBI sin DRM", fontWeight = FontWeight.Bold)
@@ -332,40 +325,38 @@ fun SettingsScreen(
                             }
                         }
                     }
-                }
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .semantics(mergeDescendants = true) { heading() },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "IA e integraciones",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                    3 -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .semantics(mergeDescendants = true) { heading() },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "IA e integraciones",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Asistente opcional para preguntar sobre tus documentos. Axiom pide permiso la primera vez que envía contenido de cada documento.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ChatGptSettingsCard(modifier = Modifier.padding(horizontal = 16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OpenRouterSettingsCard(
+                            keyStore = openRouterKeyStore,
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
-                        Text(
-                            text = "Asistente opcional para preguntar sobre tus documentos. Axiom pide permiso la primera vez que envía contenido de cada documento.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                ChatGptSettingsCard(modifier = Modifier.padding(horizontal = 16.dp))
-                Spacer(modifier = Modifier.height(12.dp))
-                OpenRouterSettingsCard(
-                    keyStore = openRouterKeyStore,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -429,29 +420,45 @@ fun SettingsScreen(
 private fun SettingsItem(
     title: String,
     subtitle: String,
-    icon: ImageVector? = null,
+    icon: ImageVector,
     onClick: () -> Unit
 ) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        leadingContent = icon?.let { image -> { Icon(image, contentDescription = null) } },
-        modifier = Modifier.clickable(onClick = onClick)
-    )
+    PreferenceRow(title, subtitle, icon, Modifier.clickable(onClick = onClick)) {
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+    }
 }
 
 @Composable
 private fun SettingsSwitchItem(
     title: String,
     subtitle: String,
+    icon: ImageVector,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    PreferenceRow(title, subtitle, icon, Modifier.toggleable(
+        value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange
+    )) {
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun PreferenceRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    interaction: Modifier,
+    trailing: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
     ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier.toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange)
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodyMedium) },
+        leadingContent = { Icon(icon, null, tint = colors.onSurfaceVariant) },
+        trailingContent = trailing,
+        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
+        modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).then(interaction)
     )
 }
 
@@ -491,7 +498,7 @@ private fun ScanFilesDialog(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("COMENZAR BÚSQUEDA")
+                    Text("Comenzar búsqueda")
                 }
                 OutlinedButton(
                     onClick = { folderPicker.launch(null) },
@@ -499,7 +506,7 @@ private fun ScanFilesDialog(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("AÑADIR UNA CARPETA")
+                    Text("Añadir una carpeta")
                 }
                 Text(
                     "Los libros de la carpeta se copian a la app. No necesita acceso a todos los archivos.",
@@ -512,7 +519,7 @@ private fun ScanFilesDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("CERRAR")
+                Text("Cerrar")
             }
         }
     )
@@ -534,7 +541,7 @@ private fun PageTurningDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text("ACEPTAR") }
+            Button(onClick = onDismiss) { Text("Aceptar") }
         }
     )
 }
@@ -595,7 +602,7 @@ private fun TtsSettingsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text("ACEPTAR") }
+            Button(onClick = onDismiss) { Text("Aceptar") }
         }
     )
 }
@@ -613,7 +620,7 @@ private fun IntegrationsDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text("ACEPTAR") }
+            Button(onClick = onDismiss) { Text("Aceptar") }
         }
     )
 }
@@ -625,22 +632,14 @@ private fun AboutOpenReadEraDialog(
     onDismiss: () -> Unit
 ) {
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("LO NUEVO", "ACERCA DE", "LICENCIAS")
+    val tabs = listOf("Lo nuevo", "Acerca de", "Licencias")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Axiom", fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                TabRow(selectedTabIndex = tabIndex) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = tabIndex == index,
-                            onClick = { tabIndex = index },
-                            text = { Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                        )
-                    }
-                }
+                AxiomTabs(tabs, tabIndex, { tabIndex = it })
                 Spacer(modifier = Modifier.height(12.dp))
                 when (tabIndex) {
                     0 -> {
@@ -686,7 +685,7 @@ private fun AboutOpenReadEraDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("CERRAR")
+                Text("Cerrar")
             }
         }
     )
@@ -734,7 +733,7 @@ private fun AppThemeDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CERRAR")
+                Text("Cerrar")
             }
         }
     )
@@ -791,7 +790,7 @@ private fun ReaderThemeDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CERRAR")
+                Text("Cerrar")
             }
         }
     )

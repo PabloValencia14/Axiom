@@ -7,12 +7,14 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -46,7 +48,7 @@ fun ComicsMangaScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var searchQuery by remember { mutableStateOf("Berserk") }
+    var searchQuery by remember { mutableStateOf("") }
     var selectedLanguage by remember { mutableStateOf("es") } // "es", "en", "all"
     var isSearching by remember { mutableStateOf(false) }
     var mangaList by remember { mutableStateOf<List<MangaItem>>(emptyList()) }
@@ -72,10 +74,6 @@ fun ComicsMangaScreen(
                 isSearching = false
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        performSearch(searchQuery)
     }
 
     Column(
@@ -147,6 +145,22 @@ fun ComicsMangaScreen(
                         )
                     }
                 }
+
+                Row(
+                    modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Idioma de capítulos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("es" to "Español", "en" to "Inglés", "all" to "Todos").forEach { (code, label) ->
+                        FilterChip(
+                            selected = selectedLanguage == code,
+                            onClick = { selectedLanguage = code },
+                            label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -178,7 +192,15 @@ fun ComicsMangaScreen(
                 }
             } else if (mangaList.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No se encontraron resultados para «$searchQuery».", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            if (searchQuery.isBlank()) "Busca un cómic o manga" else "No hay resultados para «$searchQuery»",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text("Escribe un título y pulsa Buscar para consultar el catálogo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             } else {
                 LazyVerticalGrid(
@@ -247,11 +269,17 @@ private fun MangaCard(
                 if (manga.status.isNotBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.align(Alignment.TopStart)
                     ) {
                         Text(
-                            text = manga.status.uppercase(),
+                            text = when (manga.status.lowercase()) {
+                                "ongoing" -> "EN PUBLICACIÓN"
+                                "completed" -> "FINALIZADO"
+                                "cancelled" -> "CANCELADO"
+                                "hiatus" -> "EN PAUSA"
+                                else -> manga.status.replaceFirstChar { it.uppercase() }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -263,7 +291,7 @@ private fun MangaCard(
 
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = manga.title,
+                    text = manga.title.ifBlank { "Manga sin título" },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
@@ -272,7 +300,19 @@ private fun MangaCard(
                 if (manga.tags.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = manga.tags.take(2).joinToString(" • "),
+                        text = manga.tags.take(2).joinToString(" • ") { tag ->
+                            when (tag.lowercase()) {
+                                "long strip" -> "Formato vertical"
+                                "action" -> "Acción"
+                                "adventure" -> "Aventura"
+                                "comedy" -> "Comedia"
+                                "drama" -> "Drama"
+                                "fantasy" -> "Fantasía"
+                                "romance" -> "Romance"
+                                "sci-fi" -> "Ciencia ficción"
+                                else -> tag
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -344,7 +384,7 @@ private fun MangaChaptersSheet(
                         contentDescription = manga.title,
                         modifier = Modifier
                             .size(70.dp, 100.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(MaterialTheme.shapes.small),
                         contentScale = ContentScale.Crop
                     )
                     Spacer(modifier = Modifier.width(16.dp))

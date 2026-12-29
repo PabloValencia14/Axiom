@@ -198,9 +198,9 @@ fun PdfSignatureDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(156.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
                         .onSizeChanged { size ->
                             if (size.width > 0 && size.height > 0) {
                                 val rawRatio = size.width.toFloat() / size.height.toFloat()

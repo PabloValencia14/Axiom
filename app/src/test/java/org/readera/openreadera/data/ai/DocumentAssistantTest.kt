@@ -3,6 +3,7 @@ package org.readera.openreadera.data.ai
 import android.content.Context
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -51,6 +52,118 @@ class DocumentAssistantTest {
     }
 
     @After fun tearDown() { SecretCipher.keyProvider = originalKeyProvider }
+
+    private fun withTools(block: suspend (org.readera.openreadera.data.repository.BookRepository, Long) -> Unit) = runBlocking {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, org.readera.openreadera.data.db.AppDatabase::class.java).build()
+        try {
+            val repo = org.readera.openreadera.data.repository.BookRepository(
+                db.bookDao(), db.bookmarkDao(), db.quoteDao(), db.collectionDao(), db.searchHistoryDao()
+            )
+            val id = repo.insertBook(org.readera.openreadera.data.model.Book(title = "Atlas", filePath = "/private/atlas.pdf",
+                format = "PDF", totalPages = 8))
+            block(repo, id)
+        } finally { db.close() }
+    }
+
+    private fun actions(repo: org.readera.openreadera.data.repository.BookRepository, id: Long = 0,
+        doc: AiDocument? = null, confirm: suspend (String) -> Boolean = { true },
+        navigate: suspend (String, Long, Int) -> Boolean = { _, _, _ -> false }
+    ) = AxiomTools(repo, org.readera.openreadera.data.preferences.ReaderPreferences(context),
+        org.readera.openreadera.data.stats.ReadingStatsManager(context), id, doc, confirm, navigate)
+
+    private fun action(id: String, name: String, args: String) =
+        JSONObject(call(id, "axiom_$name", args)).getJSONObject("item")
+
+    @Test fun chatGptChangesLibraryAndSeesTheUpdatedCatalog() = withTools { repo, id ->
+        val approvals = mutableListOf<String>()
+        val tools = actions(repo, confirm = { approvals += it; true })
+        responses += 200 to sse(call("change", "axiom_favorito", """{"libro":$id,"activar":true}"""))
+        responses += 200 to sse(call("check", "buscar_biblioteca", """{"texto":"Atlas","filtro":"favoritos","inicio":0}"""))
+        responses += 200 to answer("Hecho")
+        val router = OpenRouterClient(org.readera.openreadera.data.security.OpenRouterKeyStore(context))
+        LibraryAssistant(repo, client, router, tools).answer(model, emptyList(), "Añade Atlas a favoritos", {}, {})
+        assertTrue(approvals.single().contains("Atlas"))
+        assertTrue(repo.getBookByIdSync(id)!!.isFavorite)
+        assertTrue(toolOutput(1, "change").contains("completada"))
+        assertEquals(1, JSONObject(toolOutput(2, "check")).getInt("coincidencias"))
+        assertFalse(bodies.toString().contains("/private/"))
+    }
+
+    @Test fun readerToolsRespectBookScopeAndPageNumbers() = withTools { repo, id ->
+        val doc = FakeDocument(listOf("uno", "dos"))
+        var destination = -1
+        val tools = actions(repo, id, doc) { name, book, page ->
+            assertEquals("pagina", name)
+            assertEquals(id, book)
+            destination = page
+            true
+        }
+        assertTrue(tools.execute(action("x", "favorito", """{"libro":${id+1},"activar":true}""")).startsWith("Error"))
+        assertTrue(tools.execute(action("y", "pagina", """{"pagina":999}""")).startsWith("Error"))
+        val helper = assistant(doc).also { it.appTools = tools }
+        responses += 200 to sse(call("jump", "axiom_pagina", """{"pagina":2}"""))
+        responses += 200 to answer("Listo")
+        helper.answerWithChatGpt(model, emptyList(), AiQuestion("Ve a la página 2"), {}, {})
+        assertEquals(1, destination)
+        assertFalse(bodies.first().getJSONArray("tools").toString().contains("axiom_papelera"))
+        assertTrue(tools.execute(action("next", "pagina", """{"pagina":1}""")).contains("pantalla ha cambiado"))
+        assertEquals(1, destination)
+    }
+
+    @Test fun rejectedInvalidAndRepeatedCallsCannotWrite() = withTools { repo, id ->
+        var prompts = 0
+        val tools = actions(repo, confirm = { prompts++; false })
+        val request = action("a", "papelera", """{"libro":$id,"accion":"mover"}""")
+        assertTrue(tools.execute(request).contains("rechazada"))
+        assertTrue(tools.execute(request).startsWith("Error"))
+        assertTrue(tools.execute(action("b", "favorito", """{"libro":$id,"activar":"true"}""")).startsWith("Error"))
+        assertTrue(tools.execute(action("c", "favorito", """{"libro":$id,"activar":true,"path":"/"}""")).startsWith("Error"))
+        assertTrue(tools.execute(action("d", "ajustar", """{"opcion":"fuente","valor":99}""")).startsWith("Error"))
+        assertEquals(1, prompts)
+        assertFalse(repo.getBookByIdSync(id)!!.isTrash)
+        assertFalse(repo.getBookByIdSync(id)!!.isFavorite)
+    }
+
+    @Test fun noteCollectionAndSettingsArePersisted() = withTools { repo, id ->
+        val tools = actions(repo)
+        val add = action("a", "anotar", """{"libro":$id,"pagina":2,"tipo":"nota","texto":"Recordar"}""")
+        assertTrue(tools.execute(add).contains("completada"))
+        tools.execute(add)
+        assertEquals(1, repo.getQuotesForBook(id).first().single().page)
+        tools.execute(action("b", "coleccion", """{"libro":$id,"nombre":"Estudio","accion":"agregar"}"""))
+        assertEquals("Estudio", repo.getCollectionsForBookSync(id).single().name)
+        tools.execute(action("c", "ajustar", """{"opcion":"fuente","valor":22}"""))
+        assertEquals(22, org.readera.openreadera.data.preferences.ReaderPreferences(context).settings.value.fontSizeSp)
+    }
+    @Test fun approvalIsBoundToTheReviewedBookVersion() = withTools { repo, id ->
+        val tools = actions(repo, confirm = {
+            repo.toggleFavorite(id)
+            true
+        })
+        val result = tools.execute(action("race", "papelera", """{"libro":$id,"accion":"mover"}"""))
+        assertTrue(result.contains("ha cambiado"))
+        assertFalse(repo.getBookByIdSync(id)!!.isTrash)
+    }
+
+    @Test fun cancelledApprovalDoesNotSaveAnything() = withTools { repo, id ->
+        val tools = actions(repo, confirm = { throw kotlinx.coroutines.CancellationException("cancelled") })
+        try {
+            tools.execute(action("cancel", "favorito", """{"libro":$id,"activar":true}"""))
+            fail("Cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertFalse(repo.getBookByIdSync(id)!!.isFavorite)
+        }
+    }
+
+    @Test fun restoringTrashAndSharingUseTheSelectedBookOnly() = withTools { repo, id ->
+        val tools = actions(repo) { target, bookId, _ -> target == "compartir" && bookId == id }
+        tools.execute(action("remove", "papelera", """{"libro":$id,"accion":"mover"}"""))
+        assertTrue(repo.getBookByIdSync(id)!!.isTrash)
+        assertTrue(tools.execute(action("blocked", "compartir", """{"libro":$id}""")).startsWith("Error"))
+        tools.execute(action("restore", "papelera", """{"libro":$id,"accion":"restaurar"}"""))
+        assertFalse(repo.getBookByIdSync(id)!!.isTrash)
+        assertTrue(tools.execute(action("share", "compartir", """{"libro":$id}""")).contains("interfaz"))
+    }
 
     @Test fun `library queries only return matching active books without paths or notes`() = runBlocking {
         val db = androidx.room.Room.inMemoryDatabaseBuilder(context, org.readera.openreadera.data.db.AppDatabase::class.java).build()

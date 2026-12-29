@@ -1,5 +1,9 @@
 package org.readera.openreadera.ui.library
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+import org.readera.openreadera.ui.theme.AxiomPreferenceGroup
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Activity
 import android.content.Context
@@ -23,11 +27,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
@@ -98,11 +106,17 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val expandedNavigation = LocalConfiguration.current.screenWidthDp >= 840
-    val destination = libraryDestination(state.currentSection)
+    var showMoreHub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = showMoreHub && drawerState.isClosed) { showMoreHub = false }
+    val destination = if (showMoreHub) LibraryDestination.MORE else libraryDestination(state.currentSection)
     var showContentSearch by remember { mutableStateOf(false) }
     val selectDestination: (LibraryDestination) -> Unit = { target ->
-        if (target == LibraryDestination.MORE) scope.launch { drawerState.open() }
-        else viewModel.setSection(target.sections.first())
+        if (target == LibraryDestination.MORE) {
+            showMoreHub = true
+        } else {
+            showMoreHub = false
+            viewModel.setSection(target.sections.first())
+        }
     }
 
     val preferences = remember(context) {
@@ -125,7 +139,7 @@ fun LibraryScreen(
         scope.launch {
             val result = snackbarHostState.showSnackbar(
                 message = "Se quitó \"${book.title}\" de Leyendo ahora (el progreso se conserva)",
-                actionLabel = "DESHACER",
+                actionLabel = "Deshacer",
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
@@ -413,7 +427,7 @@ fun LibraryScreen(
     // Classic Navigation Drawer
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = true,
+        gesturesEnabled = !expandedNavigation,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(320.dp),
@@ -458,7 +472,8 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
                         items(group.sections) { section ->
-                            DrawerNavEntry(section.title, group.icon, state.currentSection == section) {
+                            DrawerNavEntry(section.title, librarySectionIcon(section), state.currentSection == section) {
+                                showMoreHub = false
                                 viewModel.setSection(section)
                                 scope.launch { drawerState.close() }
                             }
@@ -482,7 +497,7 @@ fun LibraryScreen(
     ) {
         Row(Modifier.fillMaxSize()) {
         if (expandedNavigation) {
-            NavigationRail {
+            NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Spacer(Modifier.height(16.dp))
                 LibraryDestination.entries.forEach { target ->
                     NavigationRailItem(selected = destination == target,
@@ -494,7 +509,7 @@ fun LibraryScreen(
         Scaffold(
             modifier = Modifier.weight(1f),
             bottomBar = {
-                if (!expandedNavigation) NavigationBar {
+                if (!expandedNavigation) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                     LibraryDestination.entries.forEach { target ->
                         NavigationBarItem(selected = destination == target,
                             onClick = { selectDestination(target) },
@@ -507,7 +522,9 @@ fun LibraryScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     TopAppBar(
                         title = {
-                            if (state.selectedCollection != null) {
+                            if (showMoreHub) {
+                                Text("Más")
+                            } else if (state.selectedCollection != null) {
                                 Column {
                                     Text("Colecciones", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(state.selectedCollection?.name ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -539,19 +556,26 @@ fun LibraryScreen(
                             }
                         },
                         navigationIcon = {
-                            if (state.selectedCollection != null || state.selectedAuthor != null || state.selectedSeries != null || state.selectedFormat != null || state.selectedFolder != null) {
+                            if (showMoreHub) {
+                                IconButton(onClick = { showMoreHub = false }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás")
+                                }
+                            } else if (state.selectedCollection != null || state.selectedAuthor != null || state.selectedSeries != null || state.selectedFormat != null || state.selectedFolder != null) {
                                 IconButton(onClick = { viewModel.clearDrilldown() }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                                 }
-                            } else {
+                            } else if (!expandedNavigation) {
                                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                     Icon(Icons.Default.Menu, contentDescription = "Menú lateral")
                                 }
                             }
                         },
-                        actions = {
-                            IconButton(onClick = onOpenAssistant) {
-                                Icon(Icons.Outlined.AutoAwesome, "Asistente de biblioteca")
+                        actions = actions@{
+                            if (showMoreHub) return@actions
+                            if (destination == LibraryDestination.HOME || destination == LibraryDestination.LIBRARY) {
+                                IconButton(onClick = onOpenAssistant) {
+                                    Icon(Icons.Outlined.AutoAwesome, "Asistente de biblioteca")
+                                }
                             }
                             val isBookListSection = state.selectedCollection != null ||
                                 state.selectedAuthor != null ||
@@ -570,12 +594,12 @@ fun LibraryScreen(
                             // Papelera vacía action on top
                             if (state.currentSection == LibrarySection.TRASH && state.trashBooks.isNotEmpty()) {
                                 TextButton(onClick = { showEmptyTrashDialog = true }) {
-                                    Text("PAPELERA VACÍA", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                    Text("Vaciar papelera", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                                 }
                             }
 
                             // View mode toggle: Grid vs Compact list
-                            if (isBookListSection) {
+                            if (isBookListSection && expandedNavigation) {
                                 IconButton(
                                     onClick = { preferences.updateLibraryCompactMode(!isCompactMode) }
                                 ) {
@@ -588,7 +612,7 @@ fun LibraryScreen(
                             }
 
                             // Search button
-                            if (state.currentSection != LibrarySection.ZLIBRARY) {
+                            if (destination == LibraryDestination.HOME || destination == LibraryDestination.LIBRARY) {
                                 val searchPlaceholder = when {
                                     state.selectedAuthor != null -> "Buscar libros del autor"
                                     state.selectedSeries != null -> "Buscar libros de la serie"
@@ -608,7 +632,7 @@ fun LibraryScreen(
                                     state.currentSection == LibrarySection.TRASH -> "Buscar en papelera"
                                     else -> "Buscar libros y documentos"
                                 }
-                                IconButton(onClick = { showContentSearch = true }) {
+                                if (expandedNavigation) IconButton(onClick = { showContentSearch = true }) {
                                     Icon(Icons.Default.FindInPage, contentDescription = "Buscar en el contenido de todos los documentos")
                                 }
                                 IconButton(onClick = { viewModel.setSearchOpen(!state.isSearchOpen) }) {
@@ -626,7 +650,14 @@ fun LibraryScreen(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false }
                             ) {
-                                if (isBookListSection) {
+                                if (!expandedNavigation && (destination == LibraryDestination.HOME || destination == LibraryDestination.LIBRARY)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Buscar en el contenido") },
+                                        leadingIcon = { Icon(Icons.Default.FindInPage, null) },
+                                        onClick = { showMenu = false; showContentSearch = true }
+                                    )
+                                }
+                                if (isBookListSection && !expandedNavigation) {
                                     DropdownMenuItem(
                                         text = { Text(if (isCompactMode) "Vista en cuadrícula" else "Vista compacta") },
                                         leadingIcon = {
@@ -673,7 +704,7 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
@@ -711,7 +742,7 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
@@ -725,7 +756,7 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Recuperar todas las cubiertas") },
+                                            text = { Text("Recuperar todas las portadas") },
                                             onClick = {
                                                 showMenu = false
                                                 viewModel.triggerScan()
@@ -748,15 +779,11 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
                                             }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Editar") },
-                                            onClick = { showMenu = false }
                                         )
                                     }
                                     LibrarySection.COLLECTIONS -> {
@@ -766,10 +793,6 @@ fun LibraryScreen(
                                                 showMenu = false
                                                 openSingleFileLauncher.launch(arrayOf("*/*"))
                                             }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Editar") },
-                                            onClick = { showMenu = false }
                                         )
                                     }
                                     LibrarySection.FORMATS -> {
@@ -797,15 +820,11 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
                                             }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Ocultar eliminados") },
-                                            onClick = { showMenu = false }
                                         )
                                     }
                                     LibrarySection.DOWNLOADS -> {
@@ -817,11 +836,7 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Crear carpeta") },
-                                            onClick = { showMenu = false }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
@@ -834,10 +849,6 @@ fun LibraryScreen(
                                                 showFilterDialog = true
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Ocultar eliminados") },
-                                            onClick = { showMenu = false }
-                                        )
                                     }
                                     LibrarySection.TRASH -> {
                                         DropdownMenuItem(
@@ -848,7 +859,7 @@ fun LibraryScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Ordenados por") },
+                                            text = { Text("Ordenar por") },
                                             onClick = {
                                                 showMenu = false
                                                 showSortDialog = true
@@ -884,19 +895,18 @@ fun LibraryScreen(
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                     )
-                    if (!state.isSearchOpen && destination.sections.size > 1 &&
+                    if (!showMoreHub && !state.isSearchOpen && destination.sections.size > 1 &&
                         state.selectedAuthor == null && state.selectedSeries == null && state.selectedFolder == null &&
                         state.selectedCollection == null && state.selectedFormat == null) {
-                        ScrollableTabRow(selectedTabIndex = destination.sections.indexOf(state.currentSection),
-                            edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.surface) {
-                            destination.sections.forEach { section ->
-                                Tab(selected = section == state.currentSection, onClick = { viewModel.setSection(section) },
-                                    text = { Text(if (section == LibrarySection.ALL_DOCUMENTS) "Todos" else section.title, maxLines = 1) })
-                            }
-                        }
+                        AxiomTabs(
+                            labels = destination.sections.map { if (it == LibrarySection.ALL_DOCUMENTS) "Todos" else it.title },
+                            selected = destination.sections.indexOf(state.currentSection),
+                            onSelect = { viewModel.setSection(destination.sections[it]) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
                     }
                     // Contextual Search View with History
-                    AnimatedVisibility(visible = state.isSearchOpen && state.currentSection != LibrarySection.ZLIBRARY) {
+                    AnimatedVisibility(visible = !showMoreHub && (destination == LibraryDestination.HOME || destination == LibraryDestination.LIBRARY) && state.isSearchOpen && state.currentSection != LibrarySection.ZLIBRARY) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth()
@@ -1069,6 +1079,13 @@ fun LibraryScreen(
                     .padding(padding)
             ) {
                 when {
+                    showMoreHub -> MoreHubScreen(
+                        onOpenSection = { section ->
+                            showMoreHub = false
+                            viewModel.setSection(section)
+                        },
+                        onOpenSettings = onOpenSettings
+                    )
                     // Drilldown: Selected Collection
                     state.selectedCollection != null -> {
                         BookGridView(
@@ -1439,7 +1456,10 @@ fun LibraryScreen(
                                 onMoveToTrash = handleMoveToTrash,
                                 onEdit = { bookForEditMetadata = it },
                                 onRemoveFromReadingNow = handleRemoveFromReadingNow,
-                                isCompact = isCompactMode
+                                isCompact = isCompactMode,
+                                featuredBook = if (state.currentSection == LibrarySection.READING_NOW) {
+                                    state.books.firstOrNull { DocumentFormatCapabilities.isReadable(it.format) }
+                                } else null
                             )
                     }
                     }
@@ -1479,7 +1499,7 @@ fun LibraryScreen(
         ConfirmationDialog(
             title = "Limpiar la lista",
             message = "¿Está seguro de que desea limpiar la lista de '${state.currentSection.title}'? Esta acción solo restablece la lista lógica, no se eliminarán archivos físicos.",
-            confirmText = "LIMPIAR",
+            confirmText = "Limpiar",
             onConfirm = { viewModel.clearCurrentSection() },
             onDismiss = { showClearListDialog = false }
         )
@@ -1489,7 +1509,7 @@ fun LibraryScreen(
         ConfirmationDialog(
             title = "Vaciar Papelera",
             message = "¿Está seguro de que desea vaciar la Papelera? Se eliminarán las entradas lógicas.",
-            confirmText = "VACIAR",
+            confirmText = "Vaciar",
             isDestructive = true,
             onConfirm = { viewModel.emptyTrash() },
             onDismiss = { showEmptyTrashDialog = false }
@@ -1516,7 +1536,7 @@ fun LibraryScreen(
                         scope.launch {
                             val res = snackbarHostState.showSnackbar(
                                 message = "\"${targetBook.title}\" enviado a la Papelera",
-                                actionLabel = "DESHACER",
+                                actionLabel = "Deshacer",
                                 duration = SnackbarDuration.Short
                             )
                             if (res == SnackbarResult.ActionPerformed) {
@@ -1637,7 +1657,8 @@ private fun BookGridView(
     onMoveToTrash: (Long) -> Unit,
     onEdit: (Book) -> Unit,
     onRemoveFromReadingNow: ((Book) -> Unit)? = null,
-    isCompact: Boolean = false
+    isCompact: Boolean = false,
+    featuredBook: Book? = null
 ) {
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp
@@ -1659,15 +1680,20 @@ private fun BookGridView(
     } else {
         PaddingValues(horizontal = horizontalPadding, vertical = 12.dp)
     }
-    val verticalSpacing = if (isCompact) 8.dp else 12.dp
+    val verticalSpacing = if (isCompact) 8.dp else 16.dp
 
     LazyVerticalGrid(
         columns = columns,
         contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (featuredBook != null) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                ReadingNowHero(book = featuredBook, onOpen = { onOpenReader(featuredBook.id) })
+            }
+        }
         if (showBackTile) {
             item {
                 Card(
@@ -1715,7 +1741,8 @@ private fun BookGridView(
                 onMoveToTrash = { onMoveToTrash(book.id) },
                 onEdit = { onEdit(book) },
                 onRemoveFromReadingNow = if (onRemoveFromReadingNow != null) { { onRemoveFromReadingNow(book) } } else null,
-                isCompact = isCompact
+                isCompact = isCompact,
+                onOpenBookDetails = { onOpenBookDetails(book.id) }
             )
         }
     }
@@ -1731,14 +1758,20 @@ private fun BookActions(
     onMoveToTrash: () -> Unit,
     onEdit: () -> Unit,
     onRemoveFromReadingNow: (() -> Unit)? = null,
+    onOpenBookDetails: () -> Unit = {},
     menuOnly: Boolean = false
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (menuOnly) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (menuOnly) 0.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         // Favorito: acción inmediata, siempre visible (área táctil >=48dp)
         if (!menuOnly) IconButton(
             onClick = onToggleFavorite,
@@ -1770,6 +1803,12 @@ private fun BookActions(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false }
             ) {
+                DropdownMenuItem(
+                    text = { Text("Detalles del documento") },
+                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                    onClick = { showMenu = false; onOpenBookDetails() }
+                )
+
                 // 1. Para leer
                 if (menuOnly) DropdownMenuItem(
                     text = { Text(if (book.isFavorite) "Quitar de favoritos" else "Añadir a favoritos") },
@@ -1904,6 +1943,7 @@ private fun BookActions(
                 )
             }
         }
+        }
     }
 }
 
@@ -1919,7 +1959,8 @@ private fun LibraryBookCard(
     onMoveToTrash: () -> Unit,
     onEdit: () -> Unit,
     onRemoveFromReadingNow: (() -> Unit)? = null,
-    isCompact: Boolean = false
+    isCompact: Boolean = false,
+    onOpenBookDetails: () -> Unit = onClick
 ) {
 
     val isReadable = DocumentFormatCapabilities.isReadable(book.format)
@@ -1947,7 +1988,7 @@ private fun LibraryBookCard(
                     modifier = Modifier
                         .width(44.dp)
                         .height(64.dp)
-                        .clip(MaterialTheme.shapes.extraSmall)
+                        .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .clickable { onOpenReader() },
                     contentAlignment = Alignment.Center
@@ -1996,7 +2037,7 @@ private fun LibraryBookCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = book.author,
+                        text = normalizedLibraryAuthor(book.author),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2048,32 +2089,44 @@ private fun LibraryBookCard(
                     onOpenCollections = onOpenCollections,
                     onMoveToTrash = onMoveToTrash,
                     onEdit = onEdit,
-                    onRemoveFromReadingNow = onRemoveFromReadingNow
+                    onRemoveFromReadingNow = onRemoveFromReadingNow,
+                    onOpenBookDetails = onOpenBookDetails
                 )
             }
         }
     } else {
         Column(Modifier.fillMaxWidth()) {
-            val shape = MaterialTheme.shapes.medium
+            val shape = MaterialTheme.shapes.small
             val palette = MaterialTheme.colorScheme
             val tone = listOf(palette.primaryContainer, palette.secondaryContainer, palette.tertiaryContainer)
                 .get(book.title.hashCode().mod(3))
             Box(Modifier.fillMaxWidth().aspectRatio(.70f).clip(shape).background(tone)
                 .clickable { if (isReadable) onOpenReader() else onClick() }) {
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center) {
-                    Text(book.format.uppercase(), style = MaterialTheme.typography.labelSmall)
+                    Text(book.format.uppercase(), style = MaterialTheme.typography.labelSmall,
+                        color = palette.onSurfaceVariant)
+                    HorizontalDivider(Modifier.padding(top = 8.dp).fillMaxWidth(.32f),
+                        thickness = 2.dp, color = palette.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 5, overflow = TextOverflow.Ellipsis)
+                        maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (book.author.isNotBlank() && !book.author.contains("desconocido", ignoreCase = true)) {
+                        Text(book.author, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 book.coverPath?.takeIf { it.isNotBlank() }?.let { cover ->
                     AsyncImage(model = File(cover), contentDescription = "Abrir ${book.title}",
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
                 Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(color = palette.primary, contentColor = palette.onPrimary, shape = RoundedCornerShape(6.dp)) {
-                        Text(if (book.isHaveRead) "Leído" else book.format.uppercase(), Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    if (book.isHaveRead) Surface(
+                        color = palette.surfaceContainerHigh.copy(alpha = 0.94f),
+                        contentColor = palette.onSurface,
+                        shape = MaterialTheme.shapes.extraSmall
+                    ) {
+                        Text("Leído", Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
                     }
                     if (book.isFavorite) Surface(color = Color.Black.copy(alpha = .74f), shape = CircleShape) {
                         Icon(Icons.Default.Star, "Favorito", Modifier.size(22.dp).padding(3.dp), tint = Color.White)
@@ -2090,7 +2143,7 @@ private fun LibraryBookCard(
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 BookActions(book, onToggleFavorite, onToggleToRead, onToggleHaveRead, onOpenCollections,
-                    onMoveToTrash, onEdit, onRemoveFromReadingNow, menuOnly = true)
+                    onMoveToTrash, onEdit, onRemoveFromReadingNow, onOpenBookDetails, menuOnly = true)
             }
         }
     }
@@ -2439,7 +2492,7 @@ private fun DownloadsPermissionView(
                         onClick = onOpenPermissionSettings,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("CONFIGURACIÓN DE ARCHIVOS", fontWeight = FontWeight.Bold)
+                        Text("Configuración de archivos", fontWeight = FontWeight.Bold)
                     }
                     if (onOpenZLibrary != null) {
                         FilledTonalButton(
@@ -2448,20 +2501,20 @@ private fun DownloadsPermissionView(
                         ) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("BUSCAR EN Z-LIBRARY", fontWeight = FontWeight.Bold)
+                            Text("Buscar en Z-Library", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Button(onClick = onOpenPermissionSettings) {
-                        Text("CONFIGURACIÓN DE ARCHIVOS", fontWeight = FontWeight.Bold)
+                        Text("Configuración de archivos", fontWeight = FontWeight.Bold)
                     }
                     if (onOpenZLibrary != null) {
                         FilledTonalButton(onClick = onOpenZLibrary) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("BUSCAR EN Z-LIBRARY", fontWeight = FontWeight.Bold)
+                            Text("Buscar en Z-Library", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2496,7 +2549,7 @@ private fun TrashGridView(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = book.author,
+                        text = normalizedLibraryAuthor(book.author),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2663,10 +2716,12 @@ private fun QuotesLibraryView(
                     )
                 }
             } else {
-                LazyColumn(
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Adaptive(minSize = 300.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalItemSpacing = 12.dp
                 ) {
                     items(filteredQuotes, key = { it.id }) { quote ->
                         val book = booksById[quote.bookId]
@@ -2767,7 +2822,7 @@ private fun QuoteLibraryCard(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = MaterialTheme.shapes.extraSmall,
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.padding(start = 8.dp)
                     ) {
@@ -2780,9 +2835,9 @@ private fun QuoteLibraryCard(
                     }
                 }
 
-                if (book?.author?.isNotBlank() == true && book.author != "Autor desconocido") {
+                if (book?.author?.isNotBlank() == true && normalizedLibraryAuthor(book.author) != "Autor desconocido") {
                     Text(
-                        text = book.author,
+                        text = normalizedLibraryAuthor(book.author),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2929,4 +2984,131 @@ private fun uniqueScanOutputFile(directory: File, fileName: String): File {
         suffix++
     }
     return candidate
+}
+
+
+private fun normalizedLibraryAuthor(author: String): String =
+    if (author.isBlank() || author.equals("Desconocido", ignoreCase = true) || author.equals("Autor desconocido", ignoreCase = true)) {
+        "Autor desconocido"
+    } else author
+
+@Composable
+private fun MoreHubScreen(
+    onOpenSection: (LibrarySection) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            contentPadding = PaddingValues(vertical = 12.dp),
+            modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()
+        ) {
+            item {
+                AxiomPreferenceGroup("Lectura") {
+                    MoreEntry("Diario de lectura", "Reseñas y valoraciones", Icons.Default.MenuBook) {
+                        onOpenSection(LibrarySection.JOURNAL)
+                    }
+                    MoreEntry("Estadísticas", "Tiempo, páginas y rachas", Icons.Default.BarChart) {
+                        onOpenSection(LibrarySection.READING_STATS)
+                    }
+                }
+            }
+            item {
+                AxiomPreferenceGroup("Biblioteca") {
+                    MoreEntry("Google Drive", "Copia y sincronización de la biblioteca", Icons.Default.CloudSync) {
+                        onOpenSection(LibrarySection.DRIVE_SYNC)
+                    }
+                    MoreEntry("Papelera", "Documentos eliminados", Icons.Default.DeleteOutline) {
+                        onOpenSection(LibrarySection.TRASH)
+                    }
+                }
+            }
+            item {
+                AxiomPreferenceGroup("Aplicación") {
+                    MoreEntry("Ajustes", "Apariencia, lectura e integraciones", Icons.Default.Settings, onOpenSettings)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreEntry(
+    title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    ListItem(
+        modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = { Text(description) },
+        leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+    )
+}
+
+@Composable
+private fun ReadingNowHero(book: Book, onOpen: () -> Unit) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val coverFile = book.coverPath?.takeIf { it.isNotBlank() }?.let(::File)
+            if (coverFile?.isFile == true) {
+                AsyncImage(model = coverFile, contentDescription = "Portada de ${book.title}",
+                    modifier = Modifier.width(72.dp).height(104.dp).clip(MaterialTheme.shapes.small),
+                    contentScale = ContentScale.Crop)
+            } else {
+                Surface(modifier = Modifier.size(width = 72.dp, height = 104.dp), shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.padding(22.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Retomar lectura", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(book.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(normalizedLibraryAuthor(book.author), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                LinearProgressIndicator(progress = { (book.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = MaterialTheme.colorScheme.primary)
+                Text("${book.progressPercent.toInt()} %", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+    }
+}
+
+
+private fun librarySectionIcon(section: LibrarySection) = when (section) {
+    LibrarySection.READING_NOW -> Icons.AutoMirrored.Filled.MenuBook
+    LibrarySection.ALL_DOCUMENTS -> Icons.Default.LibraryBooks
+    LibrarySection.FAVORITES -> Icons.Default.Star
+    LibrarySection.TO_READ -> Icons.Default.Bookmark
+    LibrarySection.HAVE_READ -> Icons.Default.CheckCircle
+    LibrarySection.AUTHORS -> Icons.Default.Person
+    LibrarySection.SERIES -> Icons.Default.AutoStories
+    LibrarySection.COLLECTIONS -> Icons.Default.FolderSpecial
+    LibrarySection.FORMATS -> Icons.Default.Description
+    LibrarySection.FOLDERS -> Icons.Default.Folder
+    LibrarySection.QUOTES -> Icons.Default.FormatQuote
+    LibrarySection.DOWNLOADS -> Icons.Default.Download
+    LibrarySection.ZLIBRARY -> Icons.Default.CloudDownload
+    LibrarySection.OPDS_CATALOGS -> Icons.Default.RssFeed
+    LibrarySection.ACADEMIC_PAPERS -> Icons.Default.School
+    LibrarySection.COMICS_MANGA -> Icons.Default.PhotoLibrary
+    LibrarySection.JOURNAL -> Icons.Default.RateReview
+    LibrarySection.READING_STATS -> Icons.Default.BarChart
+    LibrarySection.DRIVE_SYNC -> Icons.Default.CloudSync
+    LibrarySection.TRASH -> Icons.Default.DeleteOutline
 }

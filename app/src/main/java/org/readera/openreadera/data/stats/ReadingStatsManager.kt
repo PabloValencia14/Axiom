@@ -23,7 +23,7 @@ class ReadingStatsManager(context: Context) {
     private val dayNameFormat = SimpleDateFormat("EEE", Locale("es", "ES"))
 
     @Synchronized
-    fun recordReadingTime(elapsedMs: Long, pagesTurned: Int = 0) {
+    fun recordReadingTime(elapsedMs: Long, pagesTurned: Int = 0, format: String = "other") {
         if (elapsedMs <= 0 && pagesTurned <= 0) return
         val todayStr = dateFormat.format(Date())
         val elapsedSeconds = maxOf(0L, elapsedMs / 1000)
@@ -31,6 +31,9 @@ class ReadingStatsManager(context: Context) {
         val currentTodaySecs = prefs.getLong("day_sec_$todayStr", 0L) + elapsedSeconds
         val totalSecs = prefs.getLong("total_seconds", 0L) + elapsedSeconds
         val totalPages = prefs.getInt("total_pages_read", 0) + maxOf(0, pagesTurned)
+        val normalizedFormat = normalizeFormat(format)
+        val formatSeconds = prefs.getLong("format_sec_$normalizedFormat", 0L) + elapsedSeconds
+        val formatPages = prefs.getInt("format_pages_$normalizedFormat", 0) + maxOf(0, pagesTurned)
 
         val lastDay = prefs.getString("last_reading_date", null)
         var streak = prefs.getInt("current_streak", 0)
@@ -53,17 +56,26 @@ class ReadingStatsManager(context: Context) {
             .putLong("day_sec_$todayStr", currentTodaySecs)
             .putLong("total_seconds", totalSecs)
             .putInt("total_pages_read", totalPages)
+            .putLong("format_sec_$normalizedFormat", formatSeconds)
+            .putInt("format_pages_$normalizedFormat", formatPages)
             .putInt("current_streak", streak)
             .putInt("best_streak", bestStreak)
             .putString("last_reading_date", todayStr)
             .apply()
     }
 
-    fun getSecondsPerPage(): Float {
-        val totalPages = prefs.getInt("total_pages_read", 0)
-        val totalSecs = prefs.getLong("total_seconds", 0L)
+    fun getSecondsPerPage(format: String = "other"): Float {
+        val normalizedFormat = normalizeFormat(format)
+        val totalPages = prefs.getInt("format_pages_$normalizedFormat", 0)
+        val totalSecs = prefs.getLong("format_sec_$normalizedFormat", 0L)
         if (totalPages < 5 || totalSecs <= 0L) return DEFAULT_SECONDS_PER_PAGE
         return (totalSecs.toFloat() / totalPages.toFloat()).coerceIn(15f, 300f)
+    }
+
+    private fun normalizeFormat(format: String): String = when (format.lowercase(Locale.ROOT)) {
+        "epub", "mobi", "azw", "azw3", "fb2" -> "ebook"
+        "pdf" -> "pdf"
+        else -> "other"
     }
 
     companion object {

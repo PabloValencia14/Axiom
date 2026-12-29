@@ -1,5 +1,7 @@
 package org.readera.openreadera.ui.reader.components
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -64,26 +66,11 @@ fun TocBookmarksSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TabRow(
-                    selectedTabIndex = selectedTab,
+                AxiomTabs(
+                    labels = listOf("Contenidos", "Señaladores (${bookmarks.size})", "Citas (${quotes.size})"),
+                    selected = selectedTab, onSelect = { selectedTab = it },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("CONTENIDOS", fontWeight = FontWeight.Bold) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("SEÑALADORES (${bookmarks.size})", fontWeight = FontWeight.Bold) }
-                    )
-                    Tab(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        text = { Text("CITAS (${quotes.size})", fontWeight = FontWeight.Bold) }
-                    )
-                }
+                )
 
                 if (selectedTab > 0) {
                     Box {
@@ -179,7 +166,7 @@ fun TocBookmarksSheet(
                                             onNavigateToPage(bookmark.page)
                                             onDismiss()
                                         },
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = MaterialTheme.shapes.small
                                 ) {
                                     Row(
                                         modifier = Modifier

@@ -1,6 +1,8 @@
 package org.readera.openreadera.ui.reader.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,15 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.SearchOff
@@ -133,7 +135,7 @@ fun ReaderWritingPanel(
         val isWide = maxBarWidth >= 760.dp
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
             tonalElevation = 4.dp,
             shadowElevation = 8.dp,
@@ -356,6 +358,28 @@ fun ReaderInkControls(
     )
 }
 
+private val eraserIcon by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Eraser", 24.dp, 24.dp, 24f, 24f).apply {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f) {
+            moveTo(3f, 15f); lineTo(14f, 4f); lineTo(21f, 11f)
+            lineTo(12f, 20f); lineTo(8f, 20f); close()
+            moveTo(8f, 10f); lineTo(15f, 17f)
+            moveTo(12f, 20f); lineTo(22f, 20f)
+        }
+    }.build()
+}
+
+private val highlighterIcon by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Highlighter", 24.dp, 24.dp, 24f, 24f).apply {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f) {
+            moveTo(6f, 12f); lineTo(15f, 3f); lineTo(21f, 9f)
+            lineTo(12f, 18f); close()
+            moveTo(8f, 14f); lineTo(4f, 18f); lineTo(8f, 18f); lineTo(10f, 16f)
+            moveTo(2f, 21f); lineTo(22f, 21f)
+        }
+    }.build()
+}
+
 @Composable
 private fun InstrumentIconChips(
     currentTool: DrawingTool,
@@ -366,28 +390,32 @@ private fun InstrumentIconChips(
             DrawingTool.PEN to ("Pluma" to Icons.Default.Edit),
             DrawingTool.MARKER to ("Rotulador" to Icons.Default.Brush),
             DrawingTool.FREE_HIGHLIGHTER to ("Resaltador libre" to Icons.Default.Draw),
-            DrawingTool.HIGHLIGHTER to ("Resaltar texto" to Icons.Default.Highlight),
-            DrawingTool.ERASER to ("Goma" to Icons.Default.AutoFixHigh)
+            DrawingTool.HIGHLIGHTER to ("Resaltar texto" to highlighterIcon),
+            DrawingTool.ERASER to ("Goma" to eraserIcon)
         )
     }
 
     instruments.forEach { (tool, pair) ->
         val (label, icon) = pair
         val isSelected = currentTool == tool
-        val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-            else Color.Transparent
+        val containerColor by animateColorAsState(
+            if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            label = "stylus_tool_container"
+        )
         val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.onSurfaceVariant
-        val borderColor = if (isSelected) MaterialTheme.colorScheme.primary
-            else Color.Transparent
+        val borderColor by animateColorAsState(
+            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            label = "stylus_tool_border"
+        )
 
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(48.dp)
+                .clip(MaterialTheme.shapes.small)
                 .background(containerColor)
                 .then(
-                    if (isSelected) Modifier.border(1.5.dp, borderColor, RoundedCornerShape(10.dp))
+                    if (isSelected) Modifier.border(1.5.dp, borderColor, MaterialTheme.shapes.small)
                     else Modifier
                 )
                 .semantics {
@@ -434,10 +462,16 @@ private fun StrokeWidthSwatches(
 
     widths.forEach { (widthValue, label) ->
         val isSelected = abs(currentStrokeWidth - widthValue) < 0.5f
-        val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f)
-        val borderColor = if (isSelected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        val containerColor by animateColorAsState(
+            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f),
+            label = "stylus_width_container"
+        )
+        val borderColor by animateColorAsState(
+            if (isSelected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            label = "stylus_width_border"
+        )
 
         val sampleHeight = when (currentTool) {
             DrawingTool.PEN -> when (widthValue) {
@@ -460,8 +494,8 @@ private fun StrokeWidthSwatches(
         Box(
             modifier = Modifier
                 .width(38.dp)
-                .height(44.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .height(48.dp)
+                .clip(MaterialTheme.shapes.small)
                 .background(containerColor)
                 .border(
                     width = if (isSelected) 1.5.dp else 1.dp,
@@ -498,6 +532,7 @@ private fun ColorDiscSwatches(
 ) {
     colors.forEach { (hex, name) ->
         val isSelected = currentColorHex.equals(hex, ignoreCase = true)
+        val selectedBorderWidth by animateDpAsState(if (isSelected) 2.dp else 0.5.dp, label = "stylus_color_border")
         val parsed = remember(hex) {
             try {
                 Color(android.graphics.Color.parseColor(hex))
@@ -509,7 +544,7 @@ private fun ColorDiscSwatches(
 
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(48.dp)
                 .semantics {
                     role = Role.RadioButton
                     selected = isSelected
@@ -528,7 +563,7 @@ private fun ColorDiscSwatches(
                     .then(
                         if (isSelected) {
                             Modifier.border(
-                                width = 2.dp,
+                                width = selectedBorderWidth,
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape
                             )
@@ -548,8 +583,9 @@ private fun ColorDiscSwatches(
                         .clip(CircleShape)
                         .background(parsed)
                         .border(
-                            width = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                            width = if (parsed == Color(0xFF18181B)) 1.dp else 0.5.dp,
+                            color = if (parsed == Color(0xFF18181B)) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
                             shape = CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -616,8 +652,8 @@ private fun InkActionIconButton(
 
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(48.dp)
+            .clip(MaterialTheme.shapes.small)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -707,8 +743,8 @@ private fun OcrStatusIcon(textStatus: String) {
 private fun CloseButton(onClose: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(48.dp)
+            .clip(MaterialTheme.shapes.small)
             .semantics {
                 role = Role.Button
                 contentDescription = "Cerrar escritura"

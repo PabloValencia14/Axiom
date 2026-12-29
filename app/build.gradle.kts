@@ -2,12 +2,11 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
 val pdfBoxUnitTestResources = layout.buildDirectory.dir("generated/unitTest/pdfbox-resources")
-val extractPdfBoxUnitTestResources by tasks.registering(Sync::class) {
+val extractPdfBoxUnitTestResources = tasks.register<Sync>("extractPdfBoxUnitTestResources") {
     from({
         configurations.getByName("debugRuntimeClasspath").files
             .filter { it.name.startsWith("pdfbox-android-") && it.extension == "aar" }
@@ -20,10 +19,11 @@ val extractPdfBoxUnitTestResources by tasks.registering(Sync::class) {
     into(pdfBoxUnitTestResources)
 }
 val mobiFixtureAssets = layout.buildDirectory.dir("generated/androidTest/mobi-fixture")
-val copyMobiFixtureForAndroidTest by tasks.registering {
-    outputs.dir(mobiFixtureAssets)
-    doLast {
-        val directory = mobiFixtureAssets.get().asFile.apply { mkdirs() }
+abstract class GenerateMobiFixture : DefaultTask() {
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun generate() {
+        val directory = outputDir.get().asFile.apply { mkdirs() }
         val text = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Axiom MOBI test</title></head><body><p>Axiom local MOBI fixture validates text MOBI conversion, search, cleanup, and DRM rejection.</p></body></html>"
         val title = "Axiom MOBI test"
         val titleBytes = title.toByteArray(Charsets.UTF_8) + byteArrayOf(0)
@@ -75,15 +75,15 @@ val splitApks = providers.gradleProperty("axiomSplitApks").orNull == "true"
 
 android {
     namespace = "org.readera.openreadera"
-    compileSdk = 35
+    compileSdk = 37
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "org.readera.openreadera"
         minSdk = 24
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.5.13"
+        versionCode = 23
+        versionName = "1.5.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -107,11 +107,11 @@ android {
         isUniversalApk = false
     }
 
-    sourceSets.getByName("androidTest").assets.srcDir(copyMobiFixtureForAndroidTest)
+
     // Keep Kotlin internal method names aligned when testing an installed release.
     if (providers.gradleProperty("axiomReleaseTests").orNull == "true") {
         testBuildType = "release"
-        sourceSets.getByName("androidTest").java.srcDir("src/debug/java")
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/debug/java")
     }
 
     // CI provides the release key; local builds fall back to the debug key.
@@ -146,9 +146,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         compose = true
@@ -171,7 +168,15 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
-    sourceSets.getByName("test").resources.srcDir(pdfBoxUnitTestResources)
+    sourceSets.getByName("test").resources.directories.add(pdfBoxUnitTestResources.get().asFile.path)
+}
+val copyMobiFixtureForAndroidTest = tasks.register<GenerateMobiFixture>("copyMobiFixtureForAndroidTest") {
+    outputDir.set(mobiFixtureAssets)
+}
+androidComponents.onVariants { variant ->
+    variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(
+        copyMobiFixtureForAndroidTest, GenerateMobiFixture::outputDir
+    )
 }
 tasks.configureEach {
     if (name == "processDebugUnitTestJavaRes") dependsOn(extractPdfBoxUnitTestResources)
@@ -188,13 +193,13 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
 
     // Jetpack Compose & Material 3
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
@@ -208,7 +213,7 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
     // Room Database
-    val roomVersion = "2.6.1"
+    val roomVersion = "2.8.4"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
@@ -243,7 +248,7 @@ dependencies {
 
     // Testing
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.ink:ink-geometry:1.0.0")

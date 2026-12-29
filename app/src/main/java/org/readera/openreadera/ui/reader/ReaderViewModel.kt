@@ -293,7 +293,7 @@ class ReaderViewModel(
     private val driveSyncManager by lazy { org.readera.openreadera.sync.GoogleDriveSyncManager(context) }
     private val readingSession = org.readera.openreadera.data.stats.ReadingSession(
         android.os.SystemClock::elapsedRealtime,
-        { elapsed, pages -> statsManager.recordReadingTime(elapsed, pages) }
+        { elapsed, pages -> statsManager.recordReadingTime(elapsed, pages, _uiState.value.book?.format.orEmpty()) }
     )
     private var readingClockJob: Job? = null
 
@@ -335,10 +335,15 @@ class ReaderViewModel(
         }
     }
 
+    fun onReadingInteraction() {
+        readingSession.activity()
+    }
+
     private fun calculateEstimatedTimeRemaining(currentPage: Int, totalPages: Int): Int {
         val remainingPages = maxOf(0, totalPages - currentPage - 1)
         if (remainingPages == 0) return 0
-        val secondsPerPage = statsManager.getSecondsPerPage()
+        val format = _uiState.value.book?.format.orEmpty()
+        val secondsPerPage = statsManager.getSecondsPerPage(format)
         return maxOf(1, kotlin.math.ceil((remainingPages * secondsPerPage) / 60f).toInt())
     }
 
@@ -905,6 +910,7 @@ class ReaderViewModel(
         val total = _uiState.value.totalPages
         val validPage = page.coerceIn(0, maxOf(0, total - 1))
         val currentState = _uiState.value
+        readingSession.activity()
         val isDouble = isDoublePageMode(currentState.settings)
 
         if (validPage == currentState.currentPage && currentState.currentPageBitmap != null) return
@@ -1084,6 +1090,7 @@ class ReaderViewModel(
         val state = _uiState.value
         val validPage = page.coerceIn(0, maxOf(0, state.totalPages - 1))
         if (validPage == state.currentPage) return
+        readingSession.activity()
         navigationDirection = if (validPage > state.currentPage) 1 else -1
         readingSession.flush(pages = 1)
         val remainingMin = calculateEstimatedTimeRemaining(validPage, state.totalPages)

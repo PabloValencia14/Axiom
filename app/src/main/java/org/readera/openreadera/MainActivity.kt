@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +74,13 @@ class MainActivity : ComponentActivity() {
                 appThemeMode = appThemeMode,
                 dynamicColor = dynamicColor
             ) {
+                val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                androidx.compose.runtime.DisposableEffect(lightSurface) {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    bars.isAppearanceLightStatusBars = lightSurface
+                    bars.isAppearanceLightNavigationBars = lightSurface
+                    onDispose { }
+                }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

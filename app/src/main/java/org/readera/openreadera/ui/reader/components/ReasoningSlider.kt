@@ -167,12 +167,17 @@ internal fun ReasoningSlider(
             drawCircle(accent, 13.dp.toPx(), center, style = Stroke(1.dp.toPx()))
         }
         // Material handles touch, keyboard and accessibility. Thumb width defines the same end stops as the canvas.
+        val sliderState = androidx.compose.runtime.remember(last) {
+            androidx.compose.material3.SliderState(
+                value = index.toFloat(), trackRange = 0f..last.toFloat(), steps = last - 1
+            )
+        }
+        androidx.compose.runtime.SideEffect { sliderState.value = index.toFloat() }
         Slider(
-            value = index.toFloat(),
-            valueRange = 0f..last.toFloat(),
-            steps = last - 1,
+            state = sliderState,
             enabled = levels.size > 1,
             onValueChange = { value ->
+                sliderState.value = value
                 val next = levels[value.roundToInt().coerceIn(levels.indices)]
                 if (next != selected) onSelect(next)
             },

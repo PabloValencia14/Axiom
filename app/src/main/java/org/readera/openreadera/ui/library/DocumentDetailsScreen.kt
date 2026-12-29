@@ -1,5 +1,11 @@
 package org.readera.openreadera.ui.library
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.runtime.saveable.rememberSaveable
+import org.readera.openreadera.data.scanner.DocumentCategory
+import org.readera.openreadera.data.scanner.DocumentCategoryClassifier
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.net.Uri
@@ -9,8 +15,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,7 +53,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DocumentDetailsScreen(
     bookId: Long,
@@ -112,9 +116,32 @@ fun DocumentDetailsScreen(
         return "${safeTitle.ifBlank { "book" }}.md"
     }
 
-    val formattedSize = remember(book.fileSize) {
-        val mb = book.fileSize / (1024.0 * 1024.0)
-        if (mb >= 1.0) "%.1f MB".format(mb) else "${book.fileSize / 1024} KB"
+    val formattedSize = android.text.format.Formatter.formatShortFileSize(context, book.fileSize)
+    val isPaper = remember(book) {
+        DocumentCategoryClassifier.cachedOrQuick(context, book).category == DocumentCategory.PAPER
+    }
+    val copies by remember(repository, book.id) {
+        repository.observeOtherCopies(book.id)
+    }.collectAsStateWithLifecycle(initialValue = 0)
+    var technical by rememberSaveable(book.id) { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var confirmTrash by remember { mutableStateOf(false) }
+    if (confirmTrash) {
+        AlertDialog(
+            onDismissRequest = { confirmTrash = false },
+            title = { Text("¿Mover a la papelera?") },
+            text = { Text(book.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmTrash = false
+                    scope.launch {
+                        repository.moveToTrash(book.id)
+                        onBack()
+                    }
+                }) { Text("Mover a la papelera") }
+            },
+            dismissButton = { TextButton(onClick = { confirmTrash = false }) { Text("Cancelar") } }
+        )
     }
 
     Scaffold(
@@ -154,30 +181,32 @@ fun DocumentDetailsScreen(
         val coverWidth = if (isPhone) 100.dp else 150.dp
         val coverHeight = if (isPhone) 145.dp else 210.dp
 
-        LazyColumn(
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(if (LocalConfiguration.current.screenWidthDp >= 960) 2 else 1),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = if (isPhone) 12.dp else 24.dp, vertical = if (isPhone) 8.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = if (isPhone) 16.dp else 24.dp, vertical = 16.dp),
+            verticalItemSpacing = 16.dp
         ) {
             // Main Header Card: Cover + Primary info + Action Row
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Column(modifier = Modifier.padding(if (isPhone) 12.dp else 20.dp)) {
+                    Column(modifier = Modifier.padding(if (isPhone) 16.dp else 24.dp)) {
                         Row(modifier = Modifier.fillMaxWidth()) {
                             // Cover image
                             Box(
                                 modifier = Modifier
                                     .width(coverWidth)
                                     .height(coverHeight)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(MaterialTheme.shapes.small)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -223,7 +252,7 @@ fun DocumentDetailsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Autor: ${book.author}",
+                                    text = "${book.author.ifBlank { "Autor desconocido" }}",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -249,11 +278,11 @@ fun DocumentDetailsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${book.format.uppercase()}, $formattedSize, Archivos: ${book.fileCount}",
+                                    text = "${book.format.uppercase()}, $formattedSize, archivos: ${book.fileCount}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
-                                if (book.progressPercent > 0f) {
+                                if (book.totalPages > 0) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         LinearProgressIndicator(
@@ -285,160 +314,64 @@ fun DocumentDetailsScreen(
                         HorizontalDivider()
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Quick Actions Row
-                        val btnModifier = if (isPhone) Modifier.size(36.dp) else Modifier
-                        val iconModifier = if (isPhone) Modifier.size(20.dp) else Modifier
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            // Favoritos
-                            IconButton(onClick = { scope.launch { repository.toggleFavorite(book.id) } }, modifier = btnModifier) {
-                                Icon(
-                                    imageVector = if (book.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                                    contentDescription = "Favoritos",
-                                    tint = if (book.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = iconModifier
-                                )
-                            }
-                            // Para Leer
-                            IconButton(onClick = { scope.launch { repository.toggleToRead(book.id) } }, modifier = btnModifier) {
-                                Icon(
-                                    imageVector = if (book.isToRead) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    contentDescription = "Para leer",
-                                    tint = if (book.isToRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = iconModifier
-                                )
-                            }
-                            // Leídos
-                            IconButton(onClick = { scope.launch { repository.toggleHaveRead(book.id) } }, modifier = btnModifier) {
-                                Icon(
-                                    imageVector = if (book.isHaveRead) Icons.Default.CheckCircle else Icons.Outlined.CheckCircleOutline,
-                                    contentDescription = "Leídos",
-                                    tint = if (book.isHaveRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = iconModifier
-                                )
-                            }
-                            // Quitar/Añadir a Leyendo ahora
-                            if (book.status == BookStatus.READING) {
-                                IconButton(onClick = { scope.launch { repository.removeFromReadingNow(book.id) } }, modifier = btnModifier) {
-                                    Icon(
-                                        imageVector = Icons.Default.BookmarkRemove,
-                                        contentDescription = "Quitar de Leyendo ahora",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = iconModifier
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = { scope.launch { repository.markAsReading(book.id) } }, modifier = btnModifier) {
-                                    Icon(
-                                        imageVector = Icons.Default.BookmarkAdd,
-                                        contentDescription = "Añadir a Leyendo ahora",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = iconModifier
-                                    )
-                                }
-                            }
-                            // Colecciones
-                            if (isPhone) {
-                                IconButton(onClick = { showCollectionsDialog = true }, modifier = btnModifier) {
-                                    BadgedBox(badge = {
-                                        if (bookCollections.isNotEmpty()) {
-                                            Badge { Text("${bookCollections.size}") }
-                                        }
-                                    }) {
-                                        Icon(
-                                            Icons.Default.FolderSpecial,
-                                            contentDescription = "Colecciones",
-                                            modifier = iconModifier,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else {
-                                TextButton(onClick = { showCollectionsDialog = true }) {
-                                    Icon(Icons.Default.FolderSpecial, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Colecciones (${bookCollections.size})")
-                                }
-                            }
-                            // Compartir
-                            IconButton(
-                                onClick = {
-                                    val file = File(book.filePath)
-                                    if (file.exists()) {
-                                        val uri = try {
-                                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                        } catch (_: Exception) {
-                                            Uri.fromFile(file)
-                                        }
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/*"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Compartir ${book.title}"))
-                                    }
-                                },
-                                modifier = btnModifier
+                            FlowRow(
+                                modifier = Modifier.padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = "Compartir", modifier = iconModifier)
-                            }
-                            // Sync the complete library backup, not only this book file.
-                            val detailsSyncManager = remember { org.readera.openreadera.sync.GoogleDriveSyncManager(context) }
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        if (!detailsSyncManager.isDriveConnected()) {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                "Conecta Google Drive desde la pantalla de sincronización",
-                                                android.widget.Toast.LENGTH_LONG
-                                            ).show()
-                                        } else {
-                                            detailsSyncManager.performSync()
-                                                .onSuccess {
-                                                    android.widget.Toast.makeText(
-                                                        context,
-                                                        "Copia completa sincronizada (${it.booksSynced} libros)",
-                                                        android.widget.Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
-                                                .onFailure {
-                                                    android.widget.Toast.makeText(
-                                                        context,
-                                                        "Error al sincronizar: ${it.localizedMessage}",
-                                                        android.widget.Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
+                            FilterChip(selected = book.isFavorite,
+                                onClick = { scope.launch { repository.toggleFavorite(book.id) } },
+                                label = { Text("Favorito") })
+                            FilterChip(selected = book.isToRead,
+                                onClick = { scope.launch { repository.toggleToRead(book.id) } },
+                                label = { Text("Para leer") })
+                            FilterChip(selected = book.isHaveRead,
+                                onClick = { scope.launch { repository.toggleHaveRead(book.id) } },
+                                label = { Text("Leído") })
+                            Box {
+                                IconButton(onClick = { more = true }) {
+                                    Icon(Icons.Default.MoreVert, "Más acciones del documento")
+                                }
+                                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                    val reading = book.status == BookStatus.READING
+                                    DropdownMenuItem(text = { Text(if (reading) "Quitar de Leyendo ahora" else "Añadir a Leyendo ahora") },
+                                        onClick = {
+                                            more = false
+                                            scope.launch {
+                                                if (reading) repository.removeFromReadingNow(book.id)
+                                                else repository.markAsReading(book.id)
+                                            }
+                                        })
+                                    DropdownMenuItem(text = { Text("Colecciones (${bookCollections.size})") },
+                                        onClick = { more = false; showCollectionsDialog = true })
+                                    DropdownMenuItem(text = { Text("Editar datos") },
+                                        onClick = { more = false; showMetadataEditor = true })
+                                    DropdownMenuItem(text = { Text("Compartir archivo") }, onClick = {
+                                        more = false
+                                        runCatching {
+                                            val file = File(book.filePath)
+                                            check(file.exists())
+                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Compartir ${book.title}"))
+                                        }.onFailure {
+                                            scope.launch { snackbarHostState.showSnackbar("No se pudo compartir el archivo") }
                                         }
-                                    }
-                                },
-                                modifier = btnModifier
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudSync,
-                                    contentDescription = "Sincronizar toda la biblioteca",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = iconModifier
-                                )
+                                    })
+                                    HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("Mover a la papelera", color = MaterialTheme.colorScheme.error) },
+                                        onClick = { more = false; confirmTrash = true })
+                                }
                             }
-                            // Enviar a la papelera
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        repository.moveToTrash(book.id)
-                                        onBack()
-                                    }
-                                },
-                                modifier = btnModifier
-                            ) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Papelera", modifier = iconModifier)
-                            }
-                            // Editar
-                            IconButton(onClick = { showMetadataEditor = true }, modifier = btnModifier) {
-                                Icon(Icons.Default.Edit, contentDescription = "Editar", modifier = iconModifier)
                             }
                         }
                     }
@@ -509,11 +442,6 @@ fun DocumentDetailsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        DetailRow(label = "Identificador de archivo", value = "#${book.id}")
-                        if (!book.sha1.isNullOrBlank()) {
-                            DetailRow(label = "SHA-1", value = book.sha1)
-                        }
-                        DetailRow(label = "Ruta física", value = book.filePath)
                         if (!book.series.isNullOrBlank()) {
                             DetailRow(label = "Serie", value = book.series)
                         }
@@ -521,6 +449,19 @@ fun DocumentDetailsScreen(
                             DetailRow(label = "Género", value = book.genre)
                         }
                         DetailRow(label = "Fecha de incorporación", value = dateFormat.format(Date(book.dateAdded)))
+                        if (copies > 0) {
+                            Text("Otras copias en la biblioteca: $copies", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        TextButton(onClick = { technical = !technical }) {
+                            Text(if (technical) "Ocultar información técnica" else "Información técnica")
+                        }
+                        if (technical) {
+                            DetailRow(label = "Identificador de archivo", value = "#${book.id}")
+                            if (!book.sha1.isNullOrBlank()) {
+                                DetailRow(label = "SHA-1", value = book.sha1)
+                            }
+                            DetailRow(label = "Ruta física", value = book.filePath)
+                        }
                     }
                 }
             }
@@ -604,48 +545,50 @@ fun DocumentDetailsScreen(
                             }
                         } else {
                             Text(
-                                text = "Aún no ha valorado este documento.",
+                                text = "Aún no has valorado este documento.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.outline
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.height(8.dp))
+                        if (!isPaper) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                        // Social community review links
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Comunidad:",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                            FilledTonalButton(
-                                onClick = {
-                                    val enc = java.net.URLEncoder.encode(book.title, "UTF-8")
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://hardcover.app/search?q=$enc"))
-                                    context.startActivity(intent)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(30.dp)
+                            // Social community review links
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Hardcover", style = MaterialTheme.typography.labelSmall)
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    val enc = java.net.URLEncoder.encode("${book.title} ${book.author}", "UTF-8")
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.goodreads.com/search?q=$enc"))
-                                    context.startActivity(intent)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(30.dp)
-                            ) {
-                                Text("Goodreads", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "Comunidad:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        val enc = java.net.URLEncoder.encode(book.title, "UTF-8")
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://hardcover.app/search?q=$enc"))
+                                        context.startActivity(intent)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text("Hardcover", style = MaterialTheme.typography.labelSmall)
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        val enc = java.net.URLEncoder.encode("${book.title} ${book.author}", "UTF-8")
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.goodreads.com/search?q=$enc"))
+                                        context.startActivity(intent)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text("Goodreads", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
@@ -772,7 +715,7 @@ fun DocumentDetailsScreen(
                                             )
                                             IconButton(
                                                 onClick = { scope.launch { repository.deleteQuote(q) } },
-                                                modifier = Modifier.size(24.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(Icons.Default.Close, contentDescription = "Eliminar", modifier = Modifier.size(16.dp))
                                             }

@@ -43,7 +43,7 @@ class EpubEngineBoundaryTest {
             }.toByteArray()
 
             val file = File(root, "rich.epub")
-            val html = "<h1>Cap&iacute;tulo 1</h1><p>El ni&ntilde;o ley&oacute; algo im<b>port</b>ante.</p><p><img src='images/fig.png'/></p>"
+            val html = "<h1>Cap&iacute;tulo 1</h1><p>El ni&ntilde;o <em>ley&oacute;</em> algo im<b>port</b>ante.</p><p><img src='images/fig.png'/></p>"
             ZipOutputStream(file.outputStream()).use { output ->
                 mapOf(
                     "META-INF/container.xml" to "<container><rootfile full-path='OEBPS/content.opf'/></container>".toByteArray(),
@@ -61,6 +61,8 @@ class EpubEngineBoundaryTest {
             assertTrue("Expected decoded ñ in: $text", text.contains("niño"))
             assertTrue("Expected unbroken inline word in: $text", text.contains("importante"))
             assertFalse("Must not leave literal entity in: $text", text.contains("&ntilde;"))
+            assertFalse("Image placeholders must not escape as U+FFFC", text.contains('\uFFFC'))
+            assertTrue("Inline boundaries with source whitespace must stay separated: $text", text.contains("niño leyó"))
 
             val target = android.graphics.Bitmap.createBitmap(400, 600, android.graphics.Bitmap.Config.ARGB_8888)
             try {
@@ -68,6 +70,53 @@ class EpubEngineBoundaryTest {
             } finally {
                 target.recycle()
             }
+        } finally { engine.close(); root.deleteRecursively() }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun coverIsCenteredAndSynopsisDoesNotGetSyntheticChapterHeader() {
+        val root = Files.createTempDirectory("epub-engine-cover-").toFile()
+        val engine = EpubEngine()
+        try {
+            val coverBytes = java.io.ByteArrayOutputStream().apply {
+                android.graphics.Bitmap.createBitmap(100, 160, android.graphics.Bitmap.Config.ARGB_8888)
+                    .also { bitmap ->
+                        bitmap.eraseColor(android.graphics.Color.BLUE)
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, this)
+                        bitmap.recycle()
+                    }
+            }.toByteArray()
+            val file = File(root, "cover.epub")
+            val members = mapOf(
+                "META-INF/container.xml" to "<container><rootfile full-path='OEBPS/content.opf'/></container>",
+                "OEBPS/content.opf" to "<package><dc:title>Cover test</dc:title><manifest><item id='cover' href='cover.xhtml'/><item id='synopsis' href='synopsis.xhtml'/><item id='image' href='images/cover.png' media-type='image/png'/></manifest><spine><itemref idref='cover'/><itemref idref='synopsis'/></spine></package>",
+                "OEBPS/cover.xhtml" to "<html><body><p><img src='images/cover.png'/></p></body></html>",
+                "OEBPS/synopsis.xhtml" to "<html><body><p>Una sinopsis sin encabezado explícito.</p></body></html>"
+            )
+            ZipOutputStream(file.outputStream()).use { output ->
+                members.forEach { (entry, content) ->
+                    output.putNextEntry(ZipEntry(entry)); output.write(content.toByteArray()); output.closeEntry()
+                }
+                output.putNextEntry(ZipEntry("OEBPS/images/cover.png")); output.write(coverBytes); output.closeEntry()
+            }
+
+            assertTrue(engine.open(file.path))
+            assertFalse("Cover placeholder leaked into extracted text", engine.getPageText(0).contains('\uFFFC'))
+            val cover = android.graphics.Bitmap.createBitmap(400, 600, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                assertTrue(engine.renderPage(0, cover, RenderOptions()))
+                assertEquals("Cover should fill the centered page region", android.graphics.Color.BLUE, cover.getPixel(200, 300))
+            } finally { cover.recycle() }
+
+            assertTrue("Expected synopsis as the second page", engine.getPageCount() >= 2)
+            val synopsis = android.graphics.Bitmap.createBitmap(400, 600, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                assertTrue(engine.renderPage(1, synopsis, RenderOptions()))
+                val background = android.graphics.Color.WHITE
+                for (y in 5..17) for (x in 8..110) {
+                    assertEquals("No synthetic chapter title or divider should appear above a synopsis", background, synopsis.getPixel(x, y))
+                }
+            } finally { synopsis.recycle() }
         } finally { engine.close(); root.deleteRecursively() }
     }
 

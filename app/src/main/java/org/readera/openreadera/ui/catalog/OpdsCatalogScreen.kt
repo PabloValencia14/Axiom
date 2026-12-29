@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -82,88 +83,7 @@ fun OpdsCatalogScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        val currentCatalog = state.catalogs.firstOrNull { it.id == state.selectedCatalogId }
-                        val titleText = if (state.selectedCatalogId != null) {
-                            state.feedPage?.title?.ifBlank { null } ?: currentCatalog?.title ?: "Catálogo OPDS"
-                        } else {
-                            "Catálogos OPDS"
-                        }
-                        Text(
-                            text = titleText,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val subtitleText = if (state.selectedCatalogId != null) {
-                            currentCatalog?.let { feedHostLabel(it.feedUrl) } ?: "Navegación segura por HTTPS"
-                        } else {
-                            "Feeds personales y bibliotecas remotas"
-                        }
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                navigationIcon = {
-                    if (state.selectedCatalogId != null) {
-                        IconButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.navigateBack()
-                            }
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Retroceder en el catálogo"
-                            )
-                        }
-                    } else {
-                        Icon(
-                            Icons.Default.RssFeed,
-                            contentDescription = "Catálogos OPDS",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { viewModel.setAddDialogVisible(true) }
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = "Añadir nuevo catálogo OPDS"
-                        )
-                    }
-                    if (state.selectedCatalogId != null) {
-                        IconButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.showCatalogList()
-                            }
-                        ) {
-                            Icon(
-                                Icons.Default.Dns,
-                                contentDescription = "Ver lista de catálogos"
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Box(
             modifier = Modifier
@@ -179,7 +99,12 @@ fun OpdsCatalogScreen(
                     onAddCatalogClick = { viewModel.setAddDialogVisible(true) }
                 )
             } else {
-                // View B: Selected Catalog Feed Browsing
+                val back = {
+                    focusManager.clearFocus()
+                    viewModel.navigateBack()
+                    Unit
+                }
+                androidx.activity.compose.BackHandler(onBack = back)
                 CatalogFeedBrowsingView(
                     state = state,
                     onQueryChange = { viewModel.updateQuery(it) },
@@ -191,6 +116,7 @@ fun OpdsCatalogScreen(
                     onDownload = { entry, acq -> viewModel.download(entry, acq) },
                     onOpenBook = onOpenBook,
                     onRetryRoot = { viewModel.browse(null) },
+                    onNavigateUp = back,
                     onBackToCatalogs = { viewModel.showCatalogList() }
                 )
             }
@@ -258,7 +184,7 @@ private fun CatalogsListView(
             contentAlignment = Alignment.Center
         ) {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().align(Alignment.Center),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
@@ -269,7 +195,7 @@ private fun CatalogsListView(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(64.dp)
                     ) {
@@ -298,7 +224,7 @@ private fun CatalogsListView(
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = onAddCatalogClick,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -325,7 +251,7 @@ private fun CatalogsListView(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
-                    TextButton(onClick = onAddCatalogClick) {
+                    TextButton(onClick = onAddCatalogClick, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Añadir")
@@ -337,7 +263,7 @@ private fun CatalogsListView(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable { onSelectCatalog(catalog) },
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -420,11 +346,26 @@ private fun CatalogFeedBrowsingView(
     onDownload: (OpdsEntry, OpdsAcquisition) -> Unit,
     onOpenBook: (String) -> Unit,
     onRetryRoot: () -> Unit,
+    onNavigateUp: () -> Unit,
     onBackToCatalogs: () -> Unit
 ) {
     val page = state.feedPage
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onNavigateUp) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retroceder en el catálogo")
+            }
+            Text(
+                page?.title?.takeIf { it.isNotBlank() }
+                    ?: state.catalogs.firstOrNull { it.id == state.selectedCatalogId }?.title.orEmpty(),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            TextButton(onClick = onBackToCatalogs) { Text("Catálogos") }
+        }
         // Search & No-Search UI section
         if (page?.searchUrl != null) {
             // Feed provides OpenSearch

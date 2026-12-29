@@ -184,11 +184,11 @@ fun OpenRouterSettingsCard(
 
     Card(
         modifier = modifier
-            .widthIn(max = 640.dp)
+            .widthIn(max = 760.dp)
             .fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
         Column(
@@ -433,7 +433,7 @@ fun OpenRouterSettingsCard(
             if (feedbackMessage != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = if (isFeedbackError) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {

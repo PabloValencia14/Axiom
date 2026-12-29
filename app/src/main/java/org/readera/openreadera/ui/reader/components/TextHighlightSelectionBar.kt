@@ -54,7 +54,7 @@ fun TextHighlightSelectionBar(
         modifier = modifier
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 8.dp,
             shadowElevation = 8.dp,

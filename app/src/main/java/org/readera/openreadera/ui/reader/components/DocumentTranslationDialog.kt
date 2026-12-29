@@ -1,5 +1,7 @@
 package org.readera.openreadera.ui.reader.components
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -266,25 +268,11 @@ fun DocumentTranslationDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Tabs: Página actual vs Libro completo
-                TabRow(
-                    selectedTabIndex = selectedMode,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                ) {
-                    Tab(
-                        selected = selectedMode == 0,
-                        onClick = { if (!isTranslatingFull && !isTranslatingPage) selectedMode = 0 },
-                        text = { Text("Página actual (${currentPage + 1})", fontWeight = FontWeight.Medium) },
-                        enabled = !isTranslatingFull && !isTranslatingPage
-                    )
-                    Tab(
-                        selected = selectedMode == 1,
-                        onClick = { if (!isTranslatingFull && !isTranslatingPage) selectedMode = 1 },
-                        text = { Text("Documento / Paper completo", fontWeight = FontWeight.Medium) },
-                        enabled = !isTranslatingFull && !isTranslatingPage
-                    )
-                }
+                AxiomTabs(
+                    labels = listOf("Página actual (${currentPage + 1})", "Documento completo"),
+                    selected = selectedMode, onSelect = { selectedMode = it },
+                    enabled = !isTranslatingFull && !isTranslatingPage
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -368,7 +356,7 @@ fun DocumentTranslationDialog(
                             ) {
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(

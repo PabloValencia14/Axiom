@@ -25,6 +25,7 @@ class DocumentAssistant(
     private val chatGpt: ChatGptClient,
     private val openRouter: suspend (List<OpenRouterMessage>) -> String
 ) {
+    internal var appTools: AxiomTools? = null
     var propose: ((PdfProposal) -> Boolean)? = null
     private class Contents(val pages: List<String>, val index: DocumentSearchIndex, val truncated: Boolean) {
         val chars = pages.sumOf(String::length)
@@ -47,13 +48,16 @@ class DocumentAssistant(
         recent(history).forEach { input.put(message(if (it.isUser) "user" else "assistant", it.text)) }
         input.put(message("user", question.prompt))
         val tools = tools(model.acceptsImages, document.editablePdf)
+        val actions = appTools
+        actions?.register(tools)
+        val instructions = INSTRUCTIONS + "\n" + actions?.instructions.orEmpty()
         var characters = 0
         var images = 0
         for (round in 0..MAX_TOOL_ROUNDS) {
             onStatus("Pensando…")
             var streamed = false
             val items = chatGpt.respond(
-                model, INSTRUCTIONS, input, tools,
+                model, instructions, input, tools,
                 allowTools = round < MAX_TOOL_ROUNDS && characters < MAX_TOOL_CHARS
             ) { delta ->
                 streamed = true
@@ -65,7 +69,9 @@ class DocumentAssistant(
             items.forEach { input.put(it.withoutServerFields()) }
             for (call in calls) {
                 currentCoroutineContext().ensureActive()
-                val output = runTool(call, loaded, images < MAX_IMAGES, onStatus)
+                val output = if (actions != null && call.optString("name").startsWith("axiom_")) {
+                    actions.execute(call)
+                } else runTool(call, loaded, images < MAX_IMAGES, onStatus)
                 if (output is JSONArray) images++ else characters += output.toString().length
                 input.put(
                     JSONObject().put("type", "function_call_output")

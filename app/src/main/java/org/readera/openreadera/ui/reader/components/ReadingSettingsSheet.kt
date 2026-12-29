@@ -35,7 +35,7 @@ fun ReadingSettingsSheet(
     onOpenGeneralSettings: () -> Unit
 ) {
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = MaterialTheme.shapes.extraLarge) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -57,7 +57,9 @@ fun ReadingSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReadingPreset.entries.forEach { preset ->
+                ReadingPreset.entries.filter { preset ->
+                    preset != ReadingPreset.COMIC || documentFormat.contains("CB", ignoreCase = true) || documentFormat.contains("comic", ignoreCase = true)
+                }.forEach { preset ->
                     OutlinedButton(
                         onClick = {
                             onViewModeChange(preset.viewMode)
@@ -112,7 +114,7 @@ fun ReadingSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
                     Text("Dos páginas con orientación horizontal", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text("Muestra dos páginas lado a lado en pantallas anchas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -150,16 +152,7 @@ fun ReadingSettingsSheet(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(ReaderColorTheme.SEPIA to "Sepia", ReaderColorTheme.OLED to "Negro OLED").forEach { (theme, label) ->
-                    FilterChip(
-                        selected = settings.theme == theme,
-                        onClick = { onThemeChange(theme) },
-                        label = { Text(label) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -263,6 +256,7 @@ fun ReadingSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            if (isFixedLayout) {
             // Escala y Zoom de Lectura
             Text(text = "Escala de Zoom", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(8.dp))
@@ -296,6 +290,8 @@ fun ReadingSettingsSheet(
                         Text("${(preset * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
+
             }
 
             Spacer(modifier = Modifier.height(20.dp))

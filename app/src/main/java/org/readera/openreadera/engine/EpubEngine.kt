@@ -10,7 +10,10 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StyleSpan
+import android.text.style.ImageSpan
 import android.util.Log
+import org.readera.openreadera.engine.lineBounds
+import org.readera.openreadera.engine.pageTextLayout
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -167,7 +170,7 @@ class EpubEngine : DocumentEngine {
             budget.retainText(cleanText)
 
             // Determine chapter title
-            val chapterTitle = extractChapterHeading(rawHtml, chapterIndex)
+            val chapterTitle = extractChapterHeading(rawHtml).orEmpty()
             chapters.add(
                 Chapter(
                     id = idref,
@@ -182,7 +185,7 @@ class EpubEngine : DocumentEngine {
 
         // Also build outline items from chapters
         chapters.forEachIndexed { idx, chapter ->
-            outlineItems.add(OutlineItem(title = chapter.title, page = idx, level = 0))
+            outlineItems.add(OutlineItem(title = chapter.title.ifBlank { "Capítulo ${idx + 1}" }, page = idx, level = 0))
         }
     }
 
@@ -268,6 +271,27 @@ class EpubEngine : DocumentEngine {
 
     private fun normalizeSpannedWhitespace(spanned: Spanned): Spanned {
         val builder = SpannableStringBuilder(spanned)
+        // Html.fromHtml inserts U+FFFC for images. ImageSpan still draws over the
+        // placeholder, while plain text consumers otherwise expose the glyph.
+        for (index in 0 until builder.length) {
+            if (builder[index] == '\uFFFC') {
+                val spans = builder.getSpans(index, index + 1, Any::class.java).map { span ->
+                    span to intArrayOf(
+                        builder.getSpanStart(span),
+                        builder.getSpanEnd(span),
+                        builder.getSpanFlags(span)
+                    )
+                }
+                builder.replace(index, index + 1, "\u200B")
+                spans.forEach { saved ->
+                    val (span, positions) = saved
+                    val start = positions[0]
+                    val end = positions[1]
+                    val flags = positions[2]
+                    if (start >= 0 && end <= builder.length && end > start) builder.setSpan(span, start, end, flags)
+                }
+            }
+        }
         // Trim leading/trailing whitespace while keeping spans aligned.
         var start = 0
         while (start < builder.length && builder[start].isWhitespace()) start++
@@ -294,7 +318,7 @@ class EpubEngine : DocumentEngine {
         return builder
     }
 
-    private fun extractChapterHeading(html: String, chapterIdx: Int): String {
+    private fun extractChapterHeading(html: String): String? {
         val hMatch = Regex("""<h[1-4][^>]*>(.*?)</h[1-4]>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)
         if (hMatch != null) {
             val title = Html.fromHtml(hMatch.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
@@ -311,7 +335,7 @@ class EpubEngine : DocumentEngine {
                 return title
             }
         }
-        return "Capítulo $chapterIdx"
+        return null
     }
 
     private var currentOptions = RenderOptions()
@@ -434,7 +458,7 @@ class EpubEngine : DocumentEngine {
         for ((chIdx, chapter) in chapters.withIndex()) {
             val firstPage = pages.indexOfFirst { it.chapterIndex == chIdx }
             val page = if (firstPage >= 0) firstPage else 0
-            outlineItems.add(OutlineItem(title = chapter.title, page = page, level = 0))
+            outlineItems.add(OutlineItem(title = chapter.title.ifBlank { "Capítulo ${chIdx + 1}" }, page = page, level = 0))
         }
     }
 
@@ -494,6 +518,8 @@ class EpubEngine : DocumentEngine {
         val marginBottom = (h * 0.05f).coerceIn(40f * scale, 90f * scale)
         val bodyStartY = marginTop + (36f * scale)
 
+        if (drawCoverPage(canvas, page, w, h)) return true
+
         // Header / Chapter Title
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             color = headerColor
@@ -506,7 +532,7 @@ class EpubEngine : DocumentEngine {
         } else {
             page.chapterTitle
         }
-        canvas.drawText(headerText, marginX, marginTop, headerPaint)
+        if (headerText.isNotBlank()) canvas.drawText(headerText, marginX, marginTop, headerPaint)
 
         // Divider line
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -514,7 +540,9 @@ class EpubEngine : DocumentEngine {
             alpha = 45
             strokeWidth = 2f * scale
         }
-        canvas.drawLine(marginX, marginTop + 12f * scale, w - marginX, marginTop + 12f * scale, linePaint)
+        if (headerText.isNotBlank()) {
+            canvas.drawLine(marginX, marginTop + 12f * scale, w - marginX, marginTop + 12f * scale, linePaint)
+        }
 
         // Body Text
         val staticLayout = getPageTextLayout(pageIndex, page, w, options)
@@ -533,6 +561,30 @@ class EpubEngine : DocumentEngine {
         val footerText = "${pageIndex + 1} / ${pages.size}"
         canvas.drawText(footerText, w / 2f, h - (marginBottom * 0.45f), footerPaint)
 
+        return true
+    }
+
+    /** Draw a page containing only a single image as a centered, page-fitted cover. */
+    private fun drawCoverPage(canvas: Canvas, page: EpubPage, width: Int, height: Int): Boolean {
+        val styled = pageStyledText(page) as? Spanned ?: return false
+        val imageSpans = styled.getSpans(0, styled.length, ImageSpan::class.java)
+        val visibleText = styled.toString().replace('\uFFFC', ' ').replace("\u200B", "").trim()
+        if (imageSpans.size != 1 || visibleText.isNotEmpty()) return false
+
+        val drawable = imageSpans.first().drawable as? BitmapDrawable ?: return false
+        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: return false
+        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: return false
+        val fit = minOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
+        val drawWidth = (sourceWidth * fit).toInt().coerceAtLeast(1)
+        val drawHeight = (sourceHeight * fit).toInt().coerceAtLeast(1)
+        val left = (width - drawWidth) / 2
+        val top = (height - drawHeight) / 2
+
+        canvas.drawBitmap(
+            drawable.bitmap, null,
+            android.graphics.Rect(left, top, left + drawWidth, top + drawHeight),
+            Paint(Paint.FILTER_BITMAP_FLAG)
+        )
         return true
     }
     override fun getPageTextLineBounds(pageIndex: Int): List<RectF> = getPageTextLayout(pageIndex).lineBounds()

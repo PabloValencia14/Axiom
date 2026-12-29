@@ -20,6 +20,7 @@ class BookRepository(
     private val drawingStrokeDao: DrawingStrokeDao? = null
 ) {
     // Books
+    fun observeOtherCopies(bookId: Long): Flow<Int> = bookDao.observeOtherCopies(bookId)
     fun getAllBooks(): Flow<List<Book>> = bookDao.getAllBooks()
     suspend fun getAllBooksList(): List<Book> = bookDao.getAllBooksList()
     suspend fun getAllBooksIncludingTrashList(): List<Book> = bookDao.getAllBooksIncludingTrashList()

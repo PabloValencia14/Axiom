@@ -149,7 +149,7 @@ internal fun AiMarkdown(source: String, onPage: (Int) -> Unit, modifier: Modifie
                     softWrap = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
                         .horizontalScroll(rememberScrollState())
                         .padding(12.dp)
                 )

@@ -33,7 +33,12 @@ import org.readera.openreadera.data.security.OpenRouterKeyStore
 import java.io.File
 import java.io.IOException
 
+class AiActionRequest internal constructor(val description: String) {
+    internal val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
+}
+
 data class AiAssistantState(
+    val action: AiActionRequest? = null,
     val proposal: org.readera.openreadera.data.ai.PdfProposal? = null,
     val messages: List<AiMessage> = emptyList(),
     val providers: List<AiProvider> = emptyList(),
@@ -61,6 +66,26 @@ class AiAssistantController(
     private val openDocument: () -> Pair<Any, AiDocument>?
 ) {
     val isLibrary get() = bookId == 0L
+    private val application = context.applicationContext as org.readera.openreadera.OpenReadEraApplication
+    internal var navigate: ((String, Long, Int) -> Boolean)? = null
+
+    fun decide(request: AiActionRequest, allow: Boolean) {
+        if (_state.value.action === request) request.decision.complete(allow)
+    }
+
+    private suspend fun confirmAction(label: String): Boolean {
+        val request = AiActionRequest(label)
+        return try {
+            withContext(Dispatchers.Main.immediate) {
+                if (navigate == null) return@withContext false
+                _state.update { it.copy(action = request, status = "Esperando tu confirmación…") }
+                request.decision.await()
+            }
+        } finally {
+            _state.update { if (it.action === request) it.copy(action = null, status = "Procesando…") else it }
+        }
+    }
+
     private val auth = ChatGptAuth.get(context)
     private val chatGpt = ChatGptClient(auth)
     private val keyStore = OpenRouterKeyStore(context)
@@ -242,14 +267,39 @@ class AiAssistantController(
                 val onText = { delta: String ->
                     _state.update { if (answerJob === self) it.copy(streamingText = it.streamingText + delta) else it }
                 }
+                val actions = if (provider != AiProvider.CHATGPT) null else org.readera.openreadera.data.ai.AxiomTools(
+                    repository, application.preferences, org.readera.openreadera.data.stats.ReadingStatsManager(application),
+                    bookId, opened?.first, ::confirmAction
+                ) { target, id, page ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (navigate == null) return@withContext false
+                        if (target == "compartir") {
+                            val book = repository.getBookByIdSync(id)?.takeUnless { it.isTrash } ?: return@withContext false
+                            val file = File(book.filePath)
+                            if (!file.isFile || navigate == null) return@withContext false
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                application, "${application.packageName}.fileprovider", file
+                            )
+                            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = application.contentResolver.getType(uri) ?: "application/octet-stream"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            application.startActivity(android.content.Intent.createChooser(share, "Compartir ${book.title}")
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            true
+                        } else navigate?.invoke(target, id, page) ?: false
+                    }
+                }
                 withContext(Dispatchers.Default) {
                     if (opened == null) {
                         val model = if (provider == AiProvider.CHATGPT) _state.value.model ?: loadModels() else null
-                        org.readera.openreadera.data.ai.LibraryAssistant(repository, chatGpt, openRouter)
+                        org.readera.openreadera.data.ai.LibraryAssistant(repository, chatGpt, openRouter, actions)
                             .answer(model, history, prompt.question.prompt, onStatus, onText)
                         return@withContext
                     }
                     val helper = opened.second
+                    helper.appTools = actions
                     when (provider) {
                         AiProvider.CHATGPT -> helper.answerWithChatGpt(
                             _state.value.model ?: loadModels(), history, prompt.question, onStatus, onText

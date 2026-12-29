@@ -32,7 +32,7 @@ fun SortDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Ordenados por",
+                text = "Ordenar por",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )

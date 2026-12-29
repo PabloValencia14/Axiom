@@ -19,12 +19,12 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
       - name: Install Android build tools
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
       - name: Check tag matches app version
         if: github.event_name == 'push'
@@ -61,7 +61,7 @@ jobs:
           EXPECTED_CERT: ad02b2ba4857d105ac9511265c9500d1ec83147caa0451177af2144df8d5f271
         run: |
           for apk in app/build/outputs/apk/release/*.apk; do
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" > certs.txt
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" > certs.txt
             if ! grep -q "certificate SHA-256 digest: $EXPECTED_CERT" certs.txt; then
               echo "::error::$apk no está firmado con la clave de las versiones publicadas."
               exit 1

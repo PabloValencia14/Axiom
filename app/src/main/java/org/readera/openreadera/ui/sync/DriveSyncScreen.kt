@@ -1,5 +1,7 @@
 package org.readera.openreadera.ui.sync
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+
 import android.app.Activity
 import android.content.Intent
 import androidx.documentfile.provider.DocumentFile
@@ -465,8 +467,8 @@ fun DriveSyncScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 24.dp)
     ) {
         // Screen Header
         Text(
@@ -500,7 +502,7 @@ fun DriveSyncScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { syncMessage = null }, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = { syncMessage = null }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
@@ -521,9 +523,9 @@ fun DriveSyncScreen(
             ) {
                 // 1. Google Account Card
                 Card(
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -575,16 +577,17 @@ fun DriveSyncScreen(
                                     )
                                     val isAuthorizedOAuth = userProfile?.accessToken?.startsWith("ya29") == true
                                     val hasSafFolder = safFolderName != null && isDriveConnected
-                                    val isConnectedToDrive = isDriveConnected
+                                    val isConnectedToDrive = hasSafFolder || isAuthorizedOAuth
+                                    val hasExpiredFolderPermission = safFolderName != null && !isDriveConnected
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(top = 2.dp)
                                     ) {
                                         Icon(
-                                            if (isConnectedToDrive) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
+                                            if (hasExpiredFolderPermission) Icons.Default.WarningAmber else if (isConnectedToDrive) Icons.Default.CheckCircle else Icons.Default.LinkOff,
                                             contentDescription = null,
-                                            tint = if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                                            tint = if (hasExpiredFolderPermission) MaterialTheme.colorScheme.error else if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -596,7 +599,7 @@ fun DriveSyncScreen(
                                                 else -> "Falta vincular carpeta de Drive"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                                            color = if (hasExpiredFolderPermission) MaterialTheme.colorScheme.error else if (isConnectedToDrive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
@@ -611,6 +614,11 @@ fun DriveSyncScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                                        Icon(Icons.Default.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Sin cuenta vinculada", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -695,7 +703,7 @@ fun DriveSyncScreen(
 
                 // 2. FOLDER SELECTION CARD (Storage Access Framework Google Drive Integration)
                 Card(
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
                         containerColor = if (safFolderName != null)
                             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f)
@@ -787,8 +795,8 @@ fun DriveSyncScreen(
 
                 // 3. Sync State & Manual Trigger Card
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -855,8 +863,8 @@ fun DriveSyncScreen(
 
                 Text("Opciones de sincronización", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -895,7 +903,7 @@ fun DriveSyncScreen(
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 modifier = modifier
             ) {
@@ -920,7 +928,7 @@ fun DriveSyncScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        "Usa «Sincronizar todo» en Ajustes para actualizar la copia. Los archivos se verifican por SHA-256 antes de restaurarlos.",
+                        "Pulsa «Sincronizar todo» en esta pantalla para actualizar la copia. Los archivos se verifican por SHA-256 antes de restaurarlos.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -939,23 +947,10 @@ fun DriveSyncScreen(
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
-                PrimaryTabRow(
-                    selectedTabIndex = selectedTab,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Ajustes") },
-                        icon = { Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Copia completa") },
-                        icon = { Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    )
-                }
+                AxiomTabs(
+                    labels = listOf("Ajustes", "Copia completa"),
+                    selected = selectedTab, onSelect = { selectedTab = it }
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 if (selectedTab == 0) {
                     SettingsColumn(Modifier.fillMaxSize())

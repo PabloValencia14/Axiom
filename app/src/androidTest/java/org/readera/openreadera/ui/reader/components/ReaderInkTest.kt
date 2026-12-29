@@ -368,7 +368,7 @@ class ReaderInkTest {
                 fingerTap(currentOverlay())
                 awaitCondition { model.uiState.value.isControlsVisible }
             }
-            if (activity.resources.configuration.screenWidthDp < 600) tapNode("Más opciones", stylus)
+            tapNode("Más opciones", stylus)
             tapNode("Herramientas de escritura", stylus)
             node("Pluma")
         }
@@ -827,7 +827,7 @@ class ReaderInkTest {
                 fingerTap(currentOverlay())
                 awaitCondition { model.uiState.value.isControlsVisible }
             }
-            if (activity.resources.configuration.screenWidthDp < 600) tapNode("Más opciones", stylus)
+            tapNode("Más opciones", stylus)
             tapNode("Herramientas de escritura", stylus)
             node("Pluma")
         }
@@ -1110,6 +1110,7 @@ class ReaderInkTest {
         }
         fun writing() {
             if (!model.uiState.value.isControlsVisible) main { model.toggleControls() }
+            tapNode("Más opciones", stylus = true)
             tapNode("Herramientas de escritura", stylus = true)
             awaitCondition { model.uiState.value.writingMode }
             node("Cerrar escritura")
@@ -1304,7 +1305,9 @@ class ReaderInkTest {
                 screenshot(if (id == pdfId) "reader-real-ocr-pdf-word-highlight" else "reader-real-ocr-cbz-word-highlight")
                 assertNotNull(findNode("Pluma"))
                 // Actual sheet uses the same recognized text, with working selection/copy.
-                tapNode("Remarcar texto", stylus = true)
+                tapNode("Más opciones", stylus = true)
+                tapNode("Estudio y anotaciones", stylus = true)
+                tapNode("Resaltar texto", stylus = true)
                 val paragraph = layout.text.lineSequence().first()
                 tapNode(paragraph, stylus = true)
                 tapNode("Copiar cita bibliográfica", stylus = true)
@@ -1316,6 +1319,8 @@ class ReaderInkTest {
                 assertTrue("Copied citation contains actual OCR words", clipboardText.contains(paragraph))
                 screenshot(if (id == pdfId) "reader-real-ocr-selectable-copy" else "reader-real-ocr-cbz-selectable-copy")
                 tapNode("Cerrar")
+                tapNode("Más opciones", stylus = true)
+                tapNode("Estudio y anotaciones", stylus = true)
                 tapNode("Añadir cita o nota", stylus = true)
                 node(layout.text.take(250).trim())
                 tapNode("Cancelar")
@@ -1416,7 +1421,8 @@ class ReaderInkTest {
                 assertEquals("Writing off does not ink silently", count, model.uiState.value.strokes.size)
             }
             if (!model.uiState.value.isControlsVisible) main { model.toggleControls() }
-            tapNode("Configuraciones de lectura")
+            if (findNode("Ajustes de lectura") == null) tapNode("Más opciones")
+            tapNode("Ajustes de lectura")
             node("Configuración: Documento fijo (CBZ)")
             assertNull("Comic pages have no font-family control", findNode("Tipo de fuente"))
             assertNull("Comic pages have no line-spacing control", findNode("Interlineado"))

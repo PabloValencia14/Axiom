@@ -13,6 +13,13 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE isTrash = 0 ORDER BY lastOpened DESC, dateAdded DESC")
     suspend fun getAllBooksList(): List<Book>
 
+    @Query("""
+        SELECT COUNT(*) FROM books AS copy JOIN books AS original ON original.id = :bookId
+        WHERE copy.id != original.id AND copy.isTrash = 0 AND copy.fileSize = original.fileSize
+        AND original.sha1 IS NOT NULL AND original.sha1 != '' AND copy.sha1 = original.sha1 COLLATE NOCASE
+    """)
+    fun observeOtherCopies(bookId: Long): Flow<Int>
+
     @Query("SELECT * FROM books ORDER BY lastOpened DESC, dateAdded DESC")
     suspend fun getAllBooksIncludingTrashList(): List<Book>
 

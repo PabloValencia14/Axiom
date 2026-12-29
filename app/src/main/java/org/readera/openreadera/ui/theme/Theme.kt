@@ -13,6 +13,7 @@ import org.readera.openreadera.data.model.AppThemeMode
 
 private val LightColorScheme = lightColorScheme(
     primary = PrimaryLight,
+    surfaceTint = PrimaryLight,
     onPrimary = OnPrimaryLight,
     primaryContainer = PrimaryContainerLight,
     onPrimaryContainer = OnPrimaryContainerLight,
@@ -51,6 +52,7 @@ private val LightColorScheme = lightColorScheme(
 
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryDark,
+    surfaceTint = PrimaryDark,
     onPrimary = OnPrimaryDark,
     primaryContainer = PrimaryContainerDark,
     onPrimaryContainer = OnPrimaryContainerDark,
@@ -89,12 +91,13 @@ private val DarkColorScheme = darkColorScheme(
 
 private val OledColorScheme = darkColorScheme(
     primary = PrimaryDark,
+    surfaceTint = PrimaryDark,
     onPrimary = OnPrimaryDark,
-    primaryContainer = Color(0xFF161616),
+    primaryContainer = Color(0xFF003C36),
     onPrimaryContainer = Color(0xFFF0F0F0),
     secondary = SecondaryDark,
     onSecondary = OnSecondaryDark,
-    secondaryContainer = Color(0xFF161616),
+    secondaryContainer = Color(0xFF22383D),
     onSecondaryContainer = Color(0xFFF0F0F0),
     tertiary = TertiaryOled,
     onTertiary = OnTertiaryOled,
@@ -112,7 +115,7 @@ private val OledColorScheme = darkColorScheme(
     surfaceContainerHigh = SurfaceContainerHighOled,
     surfaceContainerHighest = SurfaceContainerHighestOled,
     surfaceDim = BackgroundOled,
-    surfaceBright = BackgroundOled,
+    surfaceBright = SurfaceContainerHighestOled,
     outline = OutlineOled,
     outlineVariant = OutlineVariantOled,
     error = ErrorOled,
@@ -125,6 +128,7 @@ private val OledColorScheme = darkColorScheme(
     scrim = ScrimOled
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OpenReadEraTheme(
     appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -160,19 +164,23 @@ fun OpenReadEraTheme(
             surfaceContainerHigh = neutral.surfaceContainerHigh,
             surfaceContainerHighest = neutral.surfaceContainerHighest,
             surfaceVariant = neutral.surfaceVariant, onSurfaceVariant = neutral.onSurfaceVariant,
+            surfaceDim = neutral.surfaceDim, surfaceBright = neutral.surfaceBright,
             outlineVariant = neutral.outlineVariant
         )
     } else colorScheme
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = scheme,
         typography = Typography,
-        shapes = Shapes(
-            extraSmall = RoundedCornerShape(4.dp),
-            small = RoundedCornerShape(8.dp),
-            medium = RoundedCornerShape(12.dp),
-            large = RoundedCornerShape(16.dp),
-            extraLarge = RoundedCornerShape(24.dp)
-        ),
+        shapes = AxiomShapes,
         content = content
     )
 }
+
+// Shape roles are shared across light, dark, dynamic and OLED palettes.
+private val AxiomShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp)
+)

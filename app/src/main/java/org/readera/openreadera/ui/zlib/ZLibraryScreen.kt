@@ -1,5 +1,7 @@
 package org.readera.openreadera.ui.zlib
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Environment
 import androidx.compose.foundation.rememberScrollState
@@ -359,7 +361,7 @@ fun ZLibBookCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(190.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MaterialTheme.shapes.small)
             .clickable {
                 if (isCompleted) {
                     onOpenBookClick()
@@ -378,7 +380,7 @@ fun ZLibBookCard(
                 modifier = Modifier
                     .width(95.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MaterialTheme.shapes.small)
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     .clickable {
                         if (isCompleted) {
@@ -645,23 +647,10 @@ fun ZLibAccountDialog(
                         Text("Cerrar sesión")
                     }
                 } else {
-                    TabRow(selectedTabIndex = tabIndex) {
-                        Tab(
-                            selected = tabIndex == 0,
-                            onClick = { tabIndex = 0 },
-                            text = { Text("Cuenta", fontSize = 12.sp) }
-                        )
-                        Tab(
-                            selected = tabIndex == 1,
-                            onClick = { tabIndex = 1 },
-                            text = { Text("Token", fontSize = 12.sp) }
-                        )
-                        Tab(
-                            selected = tabIndex == 2,
-                            onClick = { tabIndex = 2 },
-                            text = { Text("Servidor", fontSize = 12.sp) }
-                        )
-                    }
+                    AxiomTabs(
+                        labels = listOf("Cuenta", "Token", "Servidor"),
+                        selected = tabIndex, onSelect = { tabIndex = it }
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 

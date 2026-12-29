@@ -58,7 +58,7 @@ fun AcademicPapersScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 if (isPhone) {
@@ -153,7 +153,8 @@ fun AcademicPapersScreen(
                         FilterChip(
                             selected = state.selectedCategory == cat,
                             onClick = { viewModel.setCategory(cat) },
-                            label = { Text(cat) }
+                            label = { Text(cat) },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -181,7 +182,9 @@ fun AcademicPapersScreen(
                 ) {
                     Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(state.searchMessage ?: "Busca artículos en arXiv por título, autor o tema", style = MaterialTheme.typography.titleMedium)
+                    Text(state.searchMessage ?: "Busca artículos en arXiv por título, autor o tema", style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Escribe una consulta en la barra superior y filtra por disciplina.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             } else {
                 LazyVerticalGrid(
@@ -228,12 +231,12 @@ fun AcademicPaperCard(
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isPhone) Modifier.wrapContentHeight() else Modifier.height(230.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MaterialTheme.shapes.medium)
             .clickable {
                 if (isCompleted) {
                     onOpenClick()
@@ -347,7 +350,7 @@ fun AcademicPaperCard(
                         ) {
                             Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("LEER AHORA")
+                            Text("Leer ahora")
                         }
                     }
                     downloadState?.isDownloading == true -> {
@@ -373,7 +376,7 @@ fun AcademicPaperCard(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("DESCARGAR PDF")
+                            Text("Descargar PDF")
                         }
                     }
                 }

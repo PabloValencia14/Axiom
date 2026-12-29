@@ -96,6 +96,7 @@ private const val MAX_QUESTION_CHARS = 4_000
 @Composable
 fun AiAssistantSheet(
     controller: AiAssistantController,
+    onNavigateAction: (String, Long, Int) -> Boolean,
     onOpenChat: (Long) -> Unit,
     onOpenDetails: (Long) -> Unit = {},
     sourcePath: String,
@@ -112,6 +113,25 @@ fun AiAssistantSheet(
     onDismiss: () -> Unit
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
+    val latestNavigation by androidx.compose.runtime.rememberUpdatedState(onNavigateAction)
+    androidx.compose.runtime.DisposableEffect(controller) {
+        controller.navigate = { target, id, page -> latestNavigation(target, id, page) }
+        onDispose {
+            controller.navigate = null
+            controller.state.value.action?.let { controller.decide(it, false) }
+        }
+    }
+    state.action?.let { request ->
+        AlertDialog(
+            onDismissRequest = { controller.decide(request, false) },
+            title = { Text("Acción solicitada por ChatGPT") },
+            text = {
+                Text(request.description, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
+            },
+            confirmButton = { Button(onClick = { controller.decide(request, true) }) { Text("Permitir esta vez") } },
+            dismissButton = { TextButton(onClick = { controller.decide(request, false) }) { Text("Rechazar") } }
+        )
+    }
     LaunchedEffect(controller) { controller.refreshProviders() }
     var draft by rememberSaveable { mutableStateOf("") }
     fun clearDraft() {
@@ -179,7 +199,7 @@ fun AiAssistantSheet(
                         Icons.Default.OpenInFull,
                         contentDescription = if (expanded) "Restaurar chat" else "Redimensionar o ampliar chat",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.BottomEnd).size(36.dp)
+                        modifier = Modifier.align(Alignment.BottomEnd).size(48.dp)
                             .clickable { expanded = !expanded }
                             .pointerInput(maxW, maxH, expanded) {
                                 if (expanded) return@pointerInput
@@ -412,7 +432,12 @@ private fun Composer(
                 ),
                 value = input,
                 onValueChange = { onInputChange(it.take(MAX_QUESTION_CHARS)) },
-                placeholder = { Text(if (controller.isLibrary) "Pregunta sobre tu biblioteca" else if (selectedText == null) "Pregunta sobre el documento" else "Pregunta sobre el fragmento") },
+                placeholder = { Text(when {
+                    selectedText != null -> "Pregunta sobre el fragmento"
+                    state.provider == AiProvider.CHATGPT -> "Pregunta o pide una acción en Axiom"
+                    controller.isLibrary -> "Pregunta sobre tu biblioteca"
+                    else -> "Pregunta sobre el documento"
+                }) },
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -40,6 +40,26 @@ internal fun AssistantActions(
         send("Practicar", Icons.Outlined.Quiz, "", "Hazme una pregunta sobre $subject. Espera mi respuesta antes de corregirme y citar el pasaje.")
     )
     val actions = buildList {
+        if (chatGpt) {
+            add(Action("Controlar Axiom", Icons.Outlined.Tune, "Cambia el tema, la letra o la vista con tu confirmación") {
+                draft("Cambia los ajustes de lectura para ")
+            })
+            if (library) {
+                add(Action("Gestionar libros", Icons.Outlined.LibraryBooks, "Favoritos, estados, colecciones y metadatos") {
+                    draft("Busca en mi biblioteca y añade a favoritos ")
+                })
+                add(Action("Abrir una sección", Icons.Outlined.Explore, "Ve a estadísticas, notas, Drive o cualquier sección") {
+                    draft("Abre la sección de ")
+                })
+            } else {
+                add(Action("Tomar notas", Icons.Outlined.EditNote, "Guarda una nota vinculada a esta página") {
+                    draft("Guarda como nota en la página $number: ")
+                })
+                add(Action("Ir a una página", Icons.Outlined.FindInPage, "Busca un pasaje y navega hasta él") {
+                    draft("Busca en el documento y llévame a la página donde ")
+                })
+            }
+        }
         if (library) {
             add(send("Continuar leyendo", Icons.Outlined.Bookmarks, "Lecturas abiertas y avance", "Consulta los libros en lectura. Recomienda cuál retomar según mi progreso."))
             add(send("Elegir mi próxima lectura", Icons.Outlined.AutoAwesome, "Según favoritos y pendientes", "Compara mis favoritos con mis pendientes y recomienda hasta tres próximas lecturas."))

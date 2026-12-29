@@ -68,7 +68,7 @@ fun AppNavHost(
     }
 
     NavHost(navController = navController, startDestination = Screen.Library.route) {
-        composable(Screen.Library.route) {
+        composable(Screen.Library.route) { libraryEntry ->
             val libraryViewModel = viewModel<LibraryViewModel>(
                 factory = object : androidx.lifecycle.ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
@@ -78,6 +78,23 @@ fun AppNavHost(
                 }
             )
 
+            LaunchedEffect(libraryEntry) {
+                val handle = libraryEntry.savedStateHandle
+                handle.getStateFlow<String?>("assistant_section", null).collect { name ->
+                    if (name != null) {
+                        if (name.startsWith("ordenar_")) {
+                            libraryViewModel.setSearchOpen(false)
+                            libraryViewModel.setSection(org.readera.openreadera.ui.library.LibrarySection.ALL_DOCUMENTS)
+                            libraryViewModel.setSortCriterion(org.readera.openreadera.ui.library.SortCriterion.valueOf(name.removePrefix("ordenar_")))
+                        }
+                        org.readera.openreadera.ui.library.LibrarySection.entries.find { it.name == name }?.let {
+                            libraryViewModel.setSearchOpen(false)
+                            libraryViewModel.setSection(it)
+                        }
+                        handle["assistant_section"] = null as String?
+                    }
+                }
+            }
             LibraryScreen(
                 viewModel = libraryViewModel,
                 onOpenAssistant = { navController.navigate(Screen.LibraryChat.route) },
@@ -154,10 +171,29 @@ fun AppNavHost(
 
         composable(Screen.LibraryChat.route) {
             val chatScope = rememberCoroutineScope()
+            val importFile = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri -> uri?.let(onOpenFile) }
             val controller = androidx.compose.runtime.remember {
                 org.readera.openreadera.ui.reader.AiAssistantController(app, chatScope, 0L, app.repository) { null }
             }
             org.readera.openreadera.ui.reader.components.AiAssistantSheet(
+                onNavigateAction = navigate@{ destination, id, page ->
+                    when (destination) {
+                        "escanear_biblioteca" -> scope.launch { app.storageScanner.scanStorage() }
+                        "importar_archivo" -> importFile.launch(arrayOf("*/*"))
+                        "ajustes" -> navController.navigate(Screen.Settings.route)
+                        "ficha" -> navController.navigate(Screen.DocumentDetails.createRoute(id))
+                        "chat" -> navController.navigate(Screen.Reader.chatRoute(id))
+                        "lector" -> navController.navigate(Screen.Reader.createRoute(id) + if (page >= 0) "?page=$page" else "")
+                        else -> {
+                            val library = navController.getBackStackEntry(Screen.Library.route)
+                            library.savedStateHandle["assistant_section"] = destination
+                            return@navigate navController.popBackStack(Screen.Library.route, inclusive = false)
+                        }
+                    }
+                    true
+                },
                 controller = controller, documentTitle = "Mi biblioteca", sourcePath = "", onCopy = {},
                 currentPage = 0, pageCount = 0, selectedText = null, selectedPage = 0,
                 onSelectedTextUsed = {}, onOpenPage = {}, onSaveNote = { _, _, _ -> },

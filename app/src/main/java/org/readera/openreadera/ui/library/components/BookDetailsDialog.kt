@@ -74,7 +74,7 @@ fun BookDetailsDialog(
                     Box(
                         modifier = Modifier
                             .size(width = 80.dp, height = 115.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(MaterialTheme.shapes.small)
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
@@ -118,7 +118,7 @@ fun BookDetailsDialog(
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
                             },
-                            shape = RoundedCornerShape(6.dp),
+                            shape = MaterialTheme.shapes.small,
                             border = if (!isReadable) {
                                 androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             } else null

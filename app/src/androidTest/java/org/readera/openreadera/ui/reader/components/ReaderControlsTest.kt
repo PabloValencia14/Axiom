@@ -1,6 +1,10 @@
 package org.readera.openreadera.ui.reader.components
 
 import android.content.res.Configuration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
+import org.readera.openreadera.data.model.AppThemeMode
+import org.readera.openreadera.ui.settings.SettingsScreen
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -99,6 +103,59 @@ class ReaderControlsTest {
     }
 
     @Test
+    fun settingsThemesAtPhoneAndTabletWidths() {
+        ActivityScenario.launch(ReaderInkTestActivity::class.java).use { scenario ->
+            for (width in listOf(360, 840)) {
+                for (mode in listOf(AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.OLED)) {
+                    for (dynamic in listOf(false, true)) {
+                        val ready = java.util.concurrent.CountDownLatch(1)
+                        var contrast = 0f
+                        scenario.onActivity { activity ->
+                            val config = Configuration(activity.resources.configuration).apply { screenWidthDp = width }
+                            activity.setContent {
+                                CompositionLocalProvider(LocalConfiguration provides config) {
+                                    OpenReadEraTheme(appThemeMode = mode, dynamicColor = dynamic) {
+                                        val colors = MaterialTheme.colorScheme
+                                        androidx.compose.runtime.SideEffect {
+                                            contrast = listOf(
+                                                colors.primary to colors.onPrimary,
+                                                colors.primaryContainer to colors.onPrimaryContainer,
+                                                colors.surface to colors.onSurface,
+                                                colors.surfaceContainerLow to colors.onSurfaceVariant,
+                                                colors.surfaceContainerHighest to colors.onSurface
+                                            ).minOf { (bg, fg) ->
+                                                val a = bg.luminance()
+                                                val b = fg.luminance()
+                                                (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+                                            }
+                                            ready.countDown()
+                                        }
+                                        Box(Modifier.width(width.dp)) {
+                                            SettingsScreen(onBack = {}, onTriggerScan = {})
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        awaitNode("General")
+                        awaitNode("IA")
+                        awaitNode("Tema de la interfaz")
+                        assertNull(findNode("IA e integraciones"))
+                        assertTrue("$mode dynamic=$dynamic contrast=$contrast", contrast >= 4.5f)
+                        instrumentation.waitForIdleSync()
+                        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+                        try {
+                            val file = java.io.File(instrumentation.targetContext.cacheDir, "settings-$width-$mode-$dynamic.png")
+                            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        } finally { bitmap.recycle() }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun phoneAndWideThemesExposeRadioSelectionTouchTargetsAndLockActions() {
         ActivityScenario.launch(ReaderInkTestActivity::class.java).use { scenario ->
             for (width in listOf(360, 840)) {
@@ -118,7 +175,7 @@ class ReaderControlsTest {
                                         onPageChange = {}, onNextPage = {}, onPreviousPage = {},
                                         onThemeChange = { theme.value = it }, onFontSizeChange = {},
                                         onBrightnessChange = {}, onToggleOrientation = {},
-                                        onToggleMovementLock = { locked.value = !locked.value }, onAddToHistory = {}
+                                        onToggleMovementLock = { locked.value = !locked.value }
                                     )
                                 }
                             }
@@ -265,7 +322,7 @@ class ReaderControlsTest {
         var onlineCalls = 0
         ActivityScenario.launch(ReaderInkTestActivity::class.java).use { scenario ->
             showTranslationDialog(scenario,source,output) { _, _ -> onlineCalls++; Result.success("Unexpected") }
-            tapOwned("Documento / Paper completo")
+            tapOwned("Documento completo")
             assertTrue(awaitNode("Traducir en el dispositivo (ML Kit)") { it.isCheckable && it.isChecked }.isChecked)
             tapOwned("Crear copia con Google Translate")
             assertNotNull(awaitContainingText("¡Copia traducida e íntegra guardada!"))
@@ -295,7 +352,7 @@ class ReaderControlsTest {
                 providerCalls++
                 Result.success("Expansion ".repeat(100))
             }
-            tapOwned("Documento / Paper completo")
+            tapOwned("Documento completo")
             tapOwned("Traducir en el dispositivo (ML Kit)")
             proof("translation-pdf-full-mode.png")
             assertTrue(awaitContainingText("PDF: sustituye cada párrafo").text.toString().contains("zona original"))
@@ -335,7 +392,7 @@ class ReaderControlsTest {
                 providerCalls++
                 Result.success("Unexpected")
             }
-            tapOwned("Documento / Paper completo")
+            tapOwned("Documento completo")
             proof("translation-kindle-full-mode.png")
             assertTrue(awaitContainingText("Kindle: requiere confirmar esta exportación a EPUB").text.toString().contains("reflujo"))
             tapOwned("Crear copia con Google Translate")

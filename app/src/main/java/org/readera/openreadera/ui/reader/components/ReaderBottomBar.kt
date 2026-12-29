@@ -1,6 +1,6 @@
 package org.readera.openreadera.ui.reader.components
 
-import androidx.compose.foundation.Canvas
+import org.readera.openreadera.ui.stats.formatReadingDuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
@@ -18,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,25 +55,52 @@ fun ReaderBottomBar(
     onBrightnessChange: (Float) -> Unit,
     onToggleOrientation: () -> Unit,
     onToggleMovementLock: () -> Unit,
-    onAddToHistory: () -> Unit,
     estimatedMinutesRemaining: Int = 0,
     isOled: Boolean = false,
     readingAnchorPage: Int? = null,
     onReturnToAnchor: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var showGoToPageDialog by remember { mutableStateOf(false) }
+    var pageInput by remember { mutableStateOf<String?>(null) }
+    pageInput?.let { input ->
+        val target = input.toIntOrNull()?.takeIf { it in 1..totalPages }
+        AlertDialog(
+            onDismissRequest = { pageInput = null },
+            title = { Text("Ir a la página") },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { if (it.length <= 9 && it.all(Char::isDigit)) pageInput = it },
+                    singleLine = true,
+                    label = { Text("Página (1–$totalPages)") },
+                    isError = input.isNotEmpty() && target == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = target != null, onClick = {
+                    target?.let { onPageChange(it - 1) }
+                    pageInput = null
+                }) { Text("Ir") }
+            },
+            dismissButton = { TextButton(onClick = { pageInput = null }) { Text("Cancelar") } }
+        )
+    }
     var showBrightnessSlider by remember { mutableStateOf(false) }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = if (isOled) Color(0xFF000000) else MaterialTheme.colorScheme.surface,
-        tonalElevation = if (isOled) 0.dp else 8.dp
+        modifier = modifier.navigationBarsPadding().widthIn(max = 840.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        shape = MaterialTheme.shapes.large,
+        color = if (isOled) Color(0xFF000000) else MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = if (isOled) 0.dp else 2.dp,
+        shadowElevation = if (isOled) 0.dp else 8.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // Brightness slider popover
@@ -157,18 +185,20 @@ fun ReaderBottomBar(
                 ) {
                     val displayPage = if (isDragging) dragValue.roundToInt() else currentPage
                     val percent = if (totalPages > 0) ((displayPage + 1).toFloat() / totalPages * 100).toInt() else 0
-                    val timeText = if (estimatedMinutesRemaining > 0) " • ~$estimatedMinutesRemaining min restantes" else ""
+                    val timeText = if (estimatedMinutesRemaining > 0) " • ~${formatReadingDuration(estimatedMinutesRemaining)} restantes" else ""
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
+                            modifier = Modifier.clickable(enabled = totalPages > 0, onClickLabel = "Ir a la página") {
+                                pageInput = ""
+                            }.minimumInteractiveComponentSize(),
                             text = "${displayPage + 1} / $totalPages  ($percent%)$timeText",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.clickable { showGoToPageDialog = true }
                         )
 
                         if (readingAnchorPage != null && readingAnchorPage != currentPage && onReturnToAnchor != null) {
@@ -186,14 +216,14 @@ fun ReaderBottomBar(
                                         imageVector = Icons.Default.BookmarkBorder,
                                         contentDescription = null,
                                         modifier = Modifier.size(12.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "Volver a pág. ${readingAnchorPage + 1}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
                             }
@@ -216,44 +246,7 @@ fun ReaderBottomBar(
                         },
                         valueRange = 0f..maxOf(1, totalPages - 1).toFloat(),
                         steps = 0,
-                        modifier = Modifier.fillMaxWidth(),
-                        track = { sliderState ->
-                            val dotCount = (totalPages - 2).coerceIn(0, 100)
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                SliderDefaults.Track(sliderState = sliderState)
-                                if (dotCount > 0) {
-                                    val activeColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
-                                    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                    Canvas(Modifier.matchParentSize()) {
-                                        val range = sliderState.valueRange
-                                        val progress = if (range.endInclusive > range.start) {
-                                            ((sliderState.value - range.start) / (range.endInclusive - range.start))
-                                                .coerceIn(0f, 1f)
-                                        } else {
-                                            0f
-                                        }
-                                        val radius = 1.5.dp.toPx()
-                                        val edgeInset = 6.dp.toPx()
-                                        val trackWidth = (size.width - edgeInset * 2f).coerceAtLeast(0f)
-                                        val thumbX = size.width * progress
-                                        val thumbGap = 10.dp.toPx()
-                                        for (index in 1..dotCount) {
-                                            val fraction = index.toFloat() / (dotCount + 1)
-                                            val x = edgeInset + trackWidth * fraction
-                                            if (kotlin.math.abs(x - thumbX) < thumbGap) continue
-                                            drawCircle(
-                                                color = if (fraction <= progress) activeColor else inactiveColor,
-                                                radius = radius,
-                                                center = Offset(x, size.height / 2f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -265,135 +258,103 @@ fun ReaderBottomBar(
                 }
             }
 
-            // Bottom controls: Brillo, Ir a la página, Orientación, Historial, Bloquear movimiento (PDF) + Temas
+            // Bottom controls: Brillo, orientación y bloqueo de movimiento (PDF) + temas
             val isPhone = LocalConfiguration.current.screenWidthDp < 600
 
             if (isPhone) {
-                // Mobile: Row 1 - Action Buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { showBrightnessSlider = !showBrightnessSlider }) {
-                        Icon(Icons.Default.Brightness6, contentDescription = "Control de brillo")
-                    }
-
-                    IconButton(onClick = { showGoToPageDialog = true }) {
-                        Icon(Icons.Default.Pin, contentDescription = "Ir a la página")
-                    }
-
-                    IconButton(onClick = onToggleOrientation) {
-                        Icon(Icons.Default.ScreenRotation, contentDescription = "Orientación de pantalla")
-                    }
-
-                    IconButton(onClick = onAddToHistory) {
-                        Icon(Icons.Default.History, contentDescription = "Añadir a Leyendo ahora")
-                    }
-
-                    if (isPdf) {
-                        IconButton(onClick = onToggleMovementLock,
-                            modifier = Modifier.semantics {
-                                stateDescription = if (movementLocked) "Movimiento bloqueado" else "Movimiento desbloqueado"
-                            }) {
-                            Icon(
-                                imageVector = if (movementLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                contentDescription = if (movementLocked) "Desbloquear movimiento" else "Bloquear movimiento",
-                                tint = if (movementLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Mobile: Row 2 - Theme Pills
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ReaderThemeChoices(currentTheme, onThemeChange)
+                    ReaderActionGroup(
+                        isOled = isOled,
+                        isPdf = isPdf,
+                        movementLocked = movementLocked,
+                        onToggleBrightness = { showBrightnessSlider = !showBrightnessSlider },
+                        onToggleOrientation = onToggleOrientation,
+                        onToggleMovementLock = onToggleMovementLock
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    ReaderThemeGroup(currentTheme, onThemeChange, isOled)
                 }
             } else {
-                // Tablet / Desktop: Single Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { showBrightnessSlider = !showBrightnessSlider }) {
-                        Icon(Icons.Default.Brightness6, contentDescription = "Control de brillo")
-                    }
-
-                    TextButton(onClick = { showGoToPageDialog = true }) {
-                        Icon(Icons.Default.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Ir a la página")
-                    }
-
-                    IconButton(onClick = onToggleOrientation) {
-                        Icon(Icons.Default.ScreenRotation, contentDescription = "Orientación de pantalla")
-                    }
-
-                    IconButton(onClick = onAddToHistory) {
-                        Icon(Icons.Default.History, contentDescription = "Añadir a Leyendo ahora")
-                    }
-
-                    if (isPdf) {
-                        IconButton(onClick = onToggleMovementLock,
-                            modifier = Modifier.semantics {
-                                stateDescription = if (movementLocked) "Movimiento bloqueado" else "Movimiento desbloqueado"
-                            }) {
-                            Icon(
-                                imageVector = if (movementLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                contentDescription = if (movementLocked) "Desbloquear movimiento" else "Bloquear movimiento",
-                                tint = if (movementLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    ReaderThemeChoices(currentTheme, onThemeChange)
+                    ReaderActionGroup(
+                        isOled = isOled,
+                        isPdf = isPdf,
+                        movementLocked = movementLocked,
+                        onToggleBrightness = { showBrightnessSlider = !showBrightnessSlider },
+                        onToggleOrientation = onToggleOrientation,
+                        onToggleMovementLock = onToggleMovementLock
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    ReaderThemeGroup(currentTheme, onThemeChange, isOled)
                 }
             }
         }
     }
 
-    // Ir a la página Dialog
-    if (showGoToPageDialog) {
-        var pageText by remember { mutableStateOf((currentPage + 1).toString()) }
-        AlertDialog(
-            onDismissRequest = { showGoToPageDialog = false },
-            title = { Text("Ir a la página", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text("Ingrese un número de página (1 a $totalPages):")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = pageText,
-                        onValueChange = { pageText = it },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showGoToPageDialog = false }) {
-                    Text("CANCELAR")
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val p = pageText.toIntOrNull()
-                    if (p != null && p in 1..totalPages) {
-                        onPageChange(p - 1)
-                        showGoToPageDialog = false
-                    }
-                }) {
-                    Text("IR")
-                }
+
+}
+
+@Composable
+private fun ReaderActionGroup(
+    isOled: Boolean,
+    isPdf: Boolean,
+    movementLocked: Boolean,
+    onToggleBrightness: () -> Unit,
+    onToggleOrientation: () -> Unit,
+    onToggleMovementLock: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = if (isOled) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (isOled) 0.dp else 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggleBrightness) {
+                Icon(Icons.Default.Brightness6, contentDescription = "Control de brillo")
             }
-        )
+            IconButton(onClick = onToggleOrientation) {
+                Icon(Icons.Default.ScreenRotation, contentDescription = "Orientación de pantalla")
+            }
+            if (isPdf) IconButton(
+                onClick = onToggleMovementLock,
+                modifier = Modifier.semantics {
+                    stateDescription = if (movementLocked) "Movimiento bloqueado" else "Movimiento desbloqueado"
+                }
+            ) {
+                Icon(
+                    imageVector = if (movementLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (movementLocked) "Desbloquear movimiento" else "Bloquear movimiento",
+                    tint = if (movementLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderThemeGroup(currentTheme: ReaderColorTheme, onThemeChange: (ReaderColorTheme) -> Unit, isOled: Boolean) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = if (isOled) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (isOled) 0.dp else 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        ReaderThemeChoices(currentTheme, onThemeChange)
     }
 }
 
@@ -406,6 +367,8 @@ internal fun ReaderThemeChoices(currentTheme: ReaderColorTheme, onThemeChange: (
     ) {
         for (theme in ReaderColorTheme.entries) {
             val selected = currentTheme == theme
+            val selectedRing = animateDpAsState(if (selected) 3.dp else 1.dp, label = "reader_theme_ring")
+            val swatchSize = animateDpAsState(if (selected) 32.dp else 28.dp, label = "reader_theme_size")
             val label = when (theme) {
                 ReaderColorTheme.SYSTEM -> "Tema del sistema"
                 ReaderColorTheme.DAY -> "Tema claro"
@@ -430,10 +393,10 @@ internal fun ReaderThemeChoices(currentTheme: ReaderColorTheme, onThemeChange: (
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(swatchSize.value)
                         .clip(CircleShape)
                         .background(color)
-                        .border(if (selected) 3.dp else 1.dp,
+                        .border(selectedRing.value,
                             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             CircleShape),
                     contentAlignment = Alignment.Center

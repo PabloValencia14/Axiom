@@ -38,9 +38,9 @@ import org.readera.openreadera.data.ai.ChatGptAuthState
 @Composable
 fun ChatGptSettingsCard(modifier: Modifier = Modifier) {
     Card(
-        modifier = modifier.widthIn(max = 640.dp).fillMaxWidth(),
+        modifier = modifier.widthIn(max = 760.dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         ChatGptConnection(Modifier.padding(16.dp))
     }

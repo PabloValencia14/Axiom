@@ -1,5 +1,7 @@
 package org.readera.openreadera.ui.reader.components
 
+import org.readera.openreadera.ui.theme.AxiomTabs
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -191,35 +193,10 @@ fun DictionaryTranslationDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Dual Tabs: Enciclopedia / Traducción
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Enciclopedia", fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Traducción", fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    )
-                }
+                AxiomTabs(
+                    labels = listOf("Enciclopedia", "Traducción"),
+                    selected = selectedTab, onSelect = { selectedTab = it }
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -269,7 +246,7 @@ fun DictionaryTranslationDialog(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(140.dp)
-                                            .clip(RoundedCornerShape(12.dp)),
+                                            .clip(MaterialTheme.shapes.small),
                                         contentScale = ContentScale.Crop
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -378,7 +355,7 @@ fun DictionaryTranslationDialog(
                             } else {
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(

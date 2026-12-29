@@ -43,22 +43,22 @@ fun ReadingStatsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (isPhone) 14.dp else 24.dp, vertical = 16.dp)
+            .padding(horizontal = if (isPhone) 16.dp else 24.dp, vertical = 24.dp)
     ) {
         // Top Heading
         Text(
-            text = "Estadísticas y Hábitos de Lectura",
+            text = "Tu lectura, en perspectiva",
             style = if (isPhone) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = "Seguimiento diario de tu constancia y progreso como lector",
+            text = "Constancia, tiempo y libros que has terminado.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         // 1. Streak Hero Card
         StreakHeroCard(
@@ -66,7 +66,7 @@ fun ReadingStatsScreen(
             bestStreak = stats.bestStreakDays
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         // 2. Metrics Card Matrix (2x2 on phone, 1x4 on tablet)
         if (isPhone) {
@@ -78,8 +78,8 @@ fun ReadingStatsScreen(
                     MetricCard(
                         modifier = Modifier.weight(1f),
                         title = "Tiempo hoy",
-                        value = "${stats.todayMinutes} min",
-                        subtext = "Meta diaria: 30 min",
+                        value = formatReadingDuration(stats.todayMinutes),
+                        subtext = "Tiempo acumulado hoy",
                         icon = Icons.Default.AccessTime,
                         iconColor = MaterialTheme.colorScheme.primary
                     )
@@ -87,7 +87,7 @@ fun ReadingStatsScreen(
                         modifier = Modifier.weight(1f),
                         title = "Total leído",
                         value = String.format(java.util.Locale.getDefault(), "%.1f h", stats.totalHours),
-                        subtext = "En todos tus libros",
+                        subtext = "Tiempo total registrado",
                         icon = Icons.Default.HourglassBottom,
                         iconColor = MaterialTheme.colorScheme.secondary
                     )
@@ -100,7 +100,7 @@ fun ReadingStatsScreen(
                         modifier = Modifier.weight(1f),
                         title = "Páginas leídas",
                         value = "${stats.totalPagesRead}",
-                        subtext = "Páginas pasadas",
+                        subtext = "Cambios de página",
                         icon = Icons.Default.MenuBook,
                         iconColor = MaterialTheme.colorScheme.tertiary
                     )
@@ -122,7 +122,7 @@ fun ReadingStatsScreen(
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     title = "Tiempo hoy",
-                    value = "${stats.todayMinutes} min",
+                    value = formatReadingDuration(stats.todayMinutes),
                     subtext = "Meta diaria: 30 min",
                     icon = Icons.Default.AccessTime,
                     iconColor = MaterialTheme.colorScheme.primary
@@ -159,7 +159,7 @@ fun ReadingStatsScreen(
         // 3. Weekly Activity Chart
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -175,14 +175,14 @@ fun ReadingStatsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${stats.weeklyMinutes.sumOf { it.second }} min en total",
+                            text = "${formatReadingDuration(stats.weeklyMinutes.sumOf { it.second })} en total",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 val maxMinutes = maxOf(30, stats.weeklyMinutes.maxOfOrNull { it.second } ?: 30)
 
@@ -284,8 +284,8 @@ fun ReadingStatsScreen(
 @Composable
 private fun StreakHeroCard(streak: Int, bestStreak: Int) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Column(
@@ -300,7 +300,7 @@ private fun StreakHeroCard(streak: Int, bestStreak: Int) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "$streak",
+                text = "$streak ${if (streak == 1) "día" else "días"}",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -315,6 +315,17 @@ private fun StreakHeroCard(streak: Int, bestStreak: Int) {
     }
 }
 
+internal fun formatReadingDuration(totalMinutes: Int): String {
+    val minutes = totalMinutes.coerceAtLeast(0)
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return when {
+        hours == 0 -> "$remainingMinutes min"
+        remainingMinutes == 0 -> "$hours h"
+        else -> "$hours h $remainingMinutes min"
+    }
+}
+
 @Composable
 private fun MetricCard(
     modifier: Modifier = Modifier,
@@ -326,7 +337,7 @@ private fun MetricCard(
 ) {
     Card(
         modifier = modifier,
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(
@@ -366,9 +377,9 @@ private fun BadgeCard(
 ) {
     Card(
         modifier = modifier,
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = if (achieved) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f)
+            containerColor = if (achieved) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
         Row(
@@ -382,7 +393,7 @@ private fun BadgeCard(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (achieved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.onSurface
             )
             Surface(
                 shape = MaterialTheme.shapes.extraSmall,

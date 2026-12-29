@@ -16,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,6 +78,7 @@ import org.readera.openreadera.ui.reader.components.PageDrawingGeometry
 import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
@@ -493,6 +495,77 @@ fun ReaderScreen(
         if (pdfToolError != null) pdfToolError = null else pdfToolStatus = null
     }
 
+    fun managePdfPages() {
+        val file = state.book?.let { File(it.filePath) }
+        if (file == null) pdfToolError = "Documento no disponible"
+        else scope.launch {
+            try {
+                pdfPageCount = pdfEditor.pageCount(file)
+                pdfToolError = null
+                showPageManager = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pdfToolError = error.message ?: "No se pudo abrir el PDF"
+            }
+        }
+    }
+
+    fun createSearchableCopy() {
+        val book = state.book
+        if (book == null) pdfToolError = "Documento no disponible"
+        else scope.launch {
+            pdfSaving = true
+            try {
+                val output = outputPdf("ocr")
+                processor.makeSearchableCopy(File(book.filePath), output) { done, total ->
+                    scope.launch { pdfProgress = done to total }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pdfToolError = error.message ?: "No se pudo crear la copia OCR"
+            } finally {
+                pdfSaving = false
+                pdfProgress = null
+            }
+        }
+    }
+
+    fun signPdf() {
+        val file = state.book?.let { File(it.filePath) }
+        if (file == null) {
+            pdfToolError = "Documento no disponible"
+        } else scope.launch {
+            try {
+                val pageCount = pdfEditor.pageCount(file)
+                check(pageCount > 0) { "El PDF no contiene páginas" }
+                pdfPageCount = pageCount
+                signatureError = null
+                showPdfSignature = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                pdfToolError = "No se pudo leer el PDF. Comprueba que el archivo siga disponible."
+            }
+        }
+    }
+
+    fun startPresentation() {
+        if (!isPdf) return
+        viewModel.setPresentationMode(true)
+        isPresenting = true
+        presentationControlsVisible = true
+        presentationBlackout = false
+        laserPointerEnabled = false
+        presentationPenEnabled = false
+        laserPointerPosition = null
+        presentationAnnotations = emptyMap()
+        presentationStartedAt = SystemClock.elapsedRealtime()
+        presentationElapsedSeconds = 0L
+        applyZoom(1f)
+    }
+
     val isDark = isSystemInDarkTheme()
 
     LaunchedEffect(isDark) {
@@ -566,6 +639,19 @@ fun ReaderScreen(
         ReaderColorTheme.OLED -> Color(0xFF000000)
         ReaderColorTheme.SYSTEM -> if (appThemeMode == AppThemeMode.OLED) Color(0xFF000000) else if (isDark) NightBackground else Color(0xFFFFFFFF)
     }
+    // Floating controls leave the system bars over the page, whose theme is independent.
+    val appIsLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    DisposableEffect(activity, backgroundColor, appIsLight, isPresenting) {
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val lightPage = !isPresenting && backgroundColor.luminance() > 0.5f
+        bars?.isAppearanceLightStatusBars = lightPage
+        bars?.isAppearanceLightNavigationBars = lightPage
+        onDispose {
+            bars?.isAppearanceLightStatusBars = appIsLight
+            bars?.isAppearanceLightNavigationBars = appIsLight
+        }
+    }
+
 
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
@@ -574,8 +660,8 @@ fun ReaderScreen(
     val showBottomBar = state.isControlsVisible && !isWindowed && !isPresenting
 
     val density = LocalDensity.current
-    val estimatedTopBarPx = remember(density) { with(density) { 80.dp.roundToPx() } }
-    val estimatedBottomBarPx = remember(density) { with(density) { 150.dp.roundToPx() } }
+    val estimatedTopBarPx = remember(density) { with(density) { 96.dp.roundToPx() } }
+    val estimatedBottomBarPx = remember(density) { with(density) { 176.dp.roundToPx() } }
 
     val effectiveTopBarHeight = if (isFixedDoc && showTopBar) {
         if (topBarHeightPx > 0) topBarHeightPx else estimatedTopBarPx
@@ -585,8 +671,9 @@ fun ReaderScreen(
         if (bottomBarHeightPx > 0) bottomBarHeightPx else estimatedBottomBarPx
     } else 0
 
-    val readingTopPadding = with(density) { effectiveTopBarHeight.toDp() }
-    val readingBottomPadding = with(density) { effectiveBottomBarHeight.toDp() }
+    // Reserve a small safety margin while controls animate in so page text and footer lines remain visible.
+    val readingTopPadding = with(density) { (effectiveTopBarHeight + if (effectiveTopBarHeight > 0) 8.dp.roundToPx() else 0).toDp() }
+    val readingBottomPadding = with(density) { (effectiveBottomBarHeight + if (effectiveBottomBarHeight > 0) 12.dp.roundToPx() else 0).toDp() }
 
     LaunchedEffect(viewportSize) {
         if (zoomScale > 1.02f && viewportSize.width > 0 && viewportSize.height > 0) {
@@ -615,6 +702,7 @@ fun ReaderScreen(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) viewModel.onReadingInteraction()
                         val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
                         if (down != null && event.changes.none { it.previousPressed }) {
                             navigationIsStylus[0] = down.type == PointerType.Stylus || down.type == PointerType.Eraser
@@ -1096,78 +1184,16 @@ fun ReaderScreen(
                     onOpenToc = { showTocSheet = true },
                     onOpenSearch = { showSearchSheet = true },
                     onOpenAssistant = { showAssistant = true },
-                    onManagePdfPages = {
-                        val file = state.book?.let { File(it.filePath) }
-                        if (file == null) pdfToolError = "Documento no disponible"
-                        else scope.launch {
-                            try {
-                                pdfPageCount = pdfEditor.pageCount(file)
-                                pdfToolError = null
-                                showPageManager = true
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                pdfToolError = error.message ?: "No se pudo abrir el PDF"
-                            }
-                        }
-                    },
-                    onCreateSearchableCopy = {
-                        val book = state.book
-                        if (book == null) pdfToolError = "Documento no disponible"
-                        else scope.launch {
-                            pdfSaving = true
-                            try {
-                                val output = outputPdf("ocr")
-                                processor.makeSearchableCopy(File(book.filePath), output) { done, total ->
-                                    scope.launch { pdfProgress = done to total }
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                pdfToolError = error.message ?: "No se pudo crear la copia OCR"
-                            } finally {
-                                pdfSaving = false
-                                pdfProgress = null
-                            }
-                        }
-                    },
+                    onAddToHistory = { viewModel.addToReadingNow() },
+                    onManagePdfPages = ::managePdfPages,
+                    onCreateSearchableCopy = ::createSearchableCopy,
                     onExportPdfImages = { state.book?.let { exportImagesLauncher.launch("${it.title}.zip") } },
                     onExportPdfText = { state.book?.let { exportTextLauncher.launch("${it.title}.txt") } },
-                    onSignPdf = {
-                        val file = state.book?.let { File(it.filePath) }
-                        if (file == null) {
-                            pdfToolError = "Documento no disponible"
-                        } else scope.launch {
-                            try {
-                                val pageCount = pdfEditor.pageCount(file)
-                                check(pageCount > 0) { "El PDF no contiene páginas" }
-                                pdfPageCount = pageCount
-                                signatureError = null
-                                showPdfSignature = true
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                pdfToolError = "No se pudo leer el PDF. Comprueba que el archivo siga disponible."
-                            }
-                        }
-                    },
+                    onSignPdf = ::signPdf,
                     canStartPresentation = isPdf,
                     isPdf = isPdf,
                     onStartTts = { viewModel.startTts() },
-                    onStartPresentation = {
-                        if (!isPdf) return@ReaderTopBar
-                        viewModel.setPresentationMode(true)
-                        isPresenting = true
-                        presentationControlsVisible = true
-                        presentationBlackout = false
-                        laserPointerEnabled = false
-                        presentationPenEnabled = false
-                        laserPointerPosition = null
-                        presentationAnnotations = emptyMap()
-                        presentationStartedAt = SystemClock.elapsedRealtime()
-                        presentationElapsedSeconds = 0L
-                        applyZoom(1f)
-                    },
+                    onStartPresentation = ::startPresentation,
                     onOpenSettings = { showSettingsSheet = true },
                     onOpenReview = { showReviewDialog = true },
                     onOpenTextSelector = { showTextSelectorSheet = true },
@@ -1292,8 +1318,8 @@ fun ReaderScreen(
         // Bottom Bar Overlay
         AnimatedVisibility(
             visible = state.isControlsVisible && !isWindowed && !isPresenting,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180), initialOffsetY = { it }),
+            exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(animationSpec = tween(140), targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             ReaderBottomBar(
@@ -1319,7 +1345,6 @@ fun ReaderScreen(
                     }
                 },
                 onToggleMovementLock = { movementLocked = !movementLocked },
-                onAddToHistory = { viewModel.addToReadingNow() },
                 estimatedMinutesRemaining = state.estimatedMinutesRemaining,
                 readingAnchorPage = state.readingAnchorPage,
                 onReturnToAnchor = {
@@ -1359,8 +1384,8 @@ fun ReaderScreen(
         // Floating Zoom Control Pill (appears whenever zoomed in > 1.05x)
         AnimatedVisibility(
             visible = zoomScale > 1.05f,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180), initialOffsetY = { it }),
+            exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(animationSpec = tween(140), targetOffsetY = { it }),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (state.isControlsVisible && !isWindowed) 185.dp else 28.dp)
@@ -1746,6 +1771,38 @@ fun ReaderScreen(
     if (showAssistant && state.totalPages > 0) {
         AiAssistantSheet(
             controller = viewModel.assistant,
+            onNavigateAction = navigate@{ target, _, page ->
+                when (target) {
+                    "gestionar_paginas" -> managePdfPages()
+                    "crear_copia_ocr" -> createSearchableCopy()
+                    "firmar_pdf" -> signPdf()
+                    "presentacion" -> startPresentation()
+                    "exportar_imagenes" -> exportImagesLauncher.launch("${state.book?.title}.zip")
+                    "exportar_texto" -> exportTextLauncher.launch("${state.book?.title}.txt")
+                    "pagina" -> {
+                        if (page !in 0 until state.totalPages) return@navigate false
+                        viewModel.goToPage(page)
+                    }
+                    "ajustes" -> onOpenAppSettings()
+                    "ficha" -> onOpenDocumentDetails()
+                    "indice" -> showTocSheet = true
+                    "buscar" -> showSearchSheet = true
+                    "estudio" -> studyOpen = true
+                    "traduccion" -> showTranslateDialog = true
+                    "resaltar" -> showTextSelectorSheet = true
+                    "escritura", "cerrar_escritura" -> viewModel.setWritingMode(target == "escritura")
+                    "colecciones" -> showCollectionsDialog = true
+                    "resena" -> showReviewDialog = true
+                    "ajustes_lector" -> showSettingsSheet = true
+                    "leer_en_voz_alta" -> viewModel.startTts()
+                    "pausar_voz" -> viewModel.pauseTts()
+                    "reanudar_voz" -> viewModel.resumeTts()
+                    "detener_voz" -> viewModel.stopTts()
+                    else -> return@navigate false
+                }
+                showAssistant = false
+                true
+            },
             onOpenChat = onOpenChat,
             sourcePath = state.book?.filePath.orEmpty(),
             onCopy = viewModel::scanGeneratedBook,
