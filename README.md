@@ -4,162 +4,162 @@
 
 # Axiom
 
-**Lector Android de código abierto para libros, cómics y papers académicos.**
+**Open-source Android reader for books, comics, and academic papers.**
 
-Biblioteca y progreso locales · EPUB, PDF, CBZ, DOCX, FB2, TXT/MD y conversión MOBI · Anotaciones con stylus · Referencias bibliográficas · OCR y traducción local · Asistente de IA opcional.
+Local library and reading progress · EPUB, PDF, CBZ, DOCX, FB2, TXT/MD, and MOBI conversion · Stylus annotations · Bibliographic references · On-device OCR and translation · Optional AI assistant.
 
 <p>
   <a href="https://github.com/PabloValencia14/Axiom/releases/latest">
-    <img src="https://img.shields.io/badge/release-v1.5.17-1d4ed8?style=flat-square" alt="Versión 1.5.17" />
+    <img src="https://img.shields.io/badge/release-v1.5.17-1d4ed8?style=flat-square" alt="Release 1.5.17" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/licencia-AGPL--3.0--or--later-2563eb?style=flat-square" alt="Licencia AGPL-3.0-or-later" />
+    <img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2563eb?style=flat-square" alt="License AGPL-3.0-or-later" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+" />
-  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin y Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose" />
 </p>
 
 <p>
-  <a href="#caracter%C3%ADsticas">Características</a> ·
-  <a href="#capturas">Capturas</a> ·
-  <a href="#instalaci%C3%B3n">Instalación</a> ·
-  <a href="#datos-y-privacidad">Privacidad</a> ·
-  <a href="#documentaci%C3%B3n">Documentación</a> ·
-  <a href="#contribuir">Contribuir</a> ·
-  <a href="#licencia">Licencia</a> ·
-  <a href="#marcas-y-forks">Marcas y forks</a>
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#data-and-privacy">Privacy</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#license">License</a> ·
+  <a href="#trademarks-and-forks">Trademarks &amp; forks</a>
 </p>
 
 </div>
 
 ---
 
-Axiom prioriza el almacenamiento local, la lectura cómoda en **tablet y smartphone** y el rigor técnico en documentos PDF científicos y literarios.
+Axiom prioritizes local-first storage, comfortable reading on **tablets and smartphones**, and technical precision for scientific and literary PDFs.
 
-## Características
+## Features
 
-- **Biblioteca local:** organiza tus libros por *Todos*, *Autores*, *Series*, *Colecciones*, *Formatos* y *Carpetas*, con búsqueda, filtros, estados de lectura (*Para leer*, *Leyendo ahora*, *Leídos*, *Favoritos*) y papelera segura.
-- **Lector adaptable:** experiencia cuidada tanto en tablet como en móvil, vista de página simple o doble página, temas claro/oscuro, controles modulares flotantes y bloqueo de rotación.
-- **Papers académicos:** búsqueda en **arXiv** por título, autor o tema, descarga directa de PDFs, resolución local de citas y bibliografía, y apertura opcional de papers públicos vía **OpenAlex / arXiv / DOI**.
-- **Herramientas PDF y escáner:** gestión de páginas en una copia no destructiva, escáner de documentos, OCR latino buscable, exportación a texto/imagen y firmas visuales gráficas.
-- **Cómics y manga:** búsqueda en catálogo, filtrado de capítulos por idioma (español/inglés/todos) y lectura directa en formato **CBZ**.
-- **Citas, notas y stylus:** subrayados, marcadores, diario de lectura vinculado a cada libro y escritura a mano con stylus.
-- **Traducción integrada:** traducción completa **local** (ML Kit) tras descargar el modelo de idioma —conservando la estructura en PDF— y modo opcional en línea.
-- **Voz y estadísticas:** lectura en voz alta (TTS), diario de sesiones, racha, metas diarias y gráficos semanales.
-- **Explorar (OPDS):** navegación y descarga desde catálogos OPDS externos.
-- **Sincronización e IA opcionales:** copia de seguridad en **Google Drive** y asistente de preguntas con citas de página mediante **ChatGPT** u **OpenRouter** (con permiso explícito por documento).
-- **Código abierto y gratuito:** licencia `AGPL-3.0-or-later`, sin anuncios ni suscripciones.
+- **Local library:** organize your books by *All*, *Authors*, *Series*, *Collections*, *Formats*, and *Folders*, with search, filters, reading statuses (*To read*, *Reading now*, *Read*, *Favorites*), and a safe trash bin.
+- **Adaptive reader:** tailored experience on both tablets and phones, single-page or two-page spread view, light/dark themes, modular floating controls, and rotation lock.
+- **Academic papers:** search **arXiv** by title, author, or topic, download PDFs directly, resolve citations and bibliographies locally, and optionally open public papers via **OpenAlex / arXiv / DOI**.
+- **PDF tools & scanner:** non-destructive page management on a copy, document scanner, searchable Latin OCR, text/image export, and visual graphic signatures.
+- **Comics & manga:** catalog search, chapter language filtering (Spanish/English/all), and direct **CBZ** reading.
+- **Quotes, notes & stylus:** highlights, bookmarks, a reading journal linked to each book, and handwriting with a stylus.
+- **Built-in translation:** **on-device** full-document translation (ML Kit) after downloading the language model — preserving PDF layout — plus an optional online mode.
+- **Read aloud & stats:** text-to-speech (TTS), session log, reading streak, daily goals, and weekly charts.
+- **Explore (OPDS):** browse and download books from external OPDS catalogs.
+- **Optional sync & AI:** **Google Drive** backup and a page-cited Q&A assistant via **ChatGPT** or **OpenRouter** (with explicit per-document consent).
+- **Free & open source:** licensed under `AGPL-3.0-or-later`, with no ads or subscriptions.
 
-Consulta la [guía detallada de funcionalidades](docs/features.md) para ver cómo funciona cada módulo y sus detalles técnicos.
+See the [detailed features guide](docs/features.md) for how each module works and its technical details.
 
-## Capturas
+## Screenshots
 
-### Tablet (horizontal)
+### Tablet (landscape)
 
-| Inicio | Biblioteca |
+| Home | Library |
 | :---: | :---: |
-| <img src="docs/assets/tablet-home.png" alt="Axiom Inicio en tablet horizontal" width="100%" /> | <img src="docs/assets/tablet-library.png" alt="Axiom Biblioteca en tablet horizontal" width="100%" /> |
+| <img src="docs/assets/tablet-home.png" alt="Axiom Home on landscape tablet" width="100%" /> | <img src="docs/assets/tablet-library.png" alt="Axiom Library on landscape tablet" width="100%" /> |
 
-| Lector (doble página · tema claro) | Lector (doble página · tema oscuro) |
+| Reader (two-page spread · light theme) | Reader (two-page spread · dark theme) |
 | :---: | :---: |
-| <img src="docs/assets/tablet-reader-light.png" alt="Axiom Lector claro en tablet horizontal" width="100%" /> | <img src="docs/assets/tablet-reader-dark.png" alt="Axiom Lector oscuro en tablet horizontal" width="100%" /> |
+| <img src="docs/assets/tablet-reader-light.png" alt="Axiom Reader light theme on landscape tablet" width="100%" /> | <img src="docs/assets/tablet-reader-dark.png" alt="Axiom Reader dark theme on landscape tablet" width="100%" /> |
 
-| Citas y notas | Estadísticas de lectura |
+| Quotes & notes | Reading stats |
 | :---: | :---: |
-| <img src="docs/assets/tablet-notes.png" alt="Axiom Citas y notas en tablet horizontal" width="100%" /> | <img src="docs/assets/tablet-stats.png" alt="Axiom Estadísticas en tablet horizontal" width="100%" /> |
+| <img src="docs/assets/tablet-notes.png" alt="Axiom Quotes and notes on landscape tablet" width="100%" /> | <img src="docs/assets/tablet-stats.png" alt="Axiom Reading stats on landscape tablet" width="100%" /> |
 
-| Explorar (OPDS y catálogos) | Ajustes |
+| Explore (OPDS & catalogs) | Settings |
 | :---: | :---: |
-| <img src="docs/assets/tablet-explore.png" alt="Axiom Explorar en tablet horizontal" width="100%" /> | <img src="docs/assets/tablet-settings.png" alt="Axiom Ajustes en tablet horizontal" width="100%" /> |
+| <img src="docs/assets/tablet-explore.png" alt="Axiom Explore on landscape tablet" width="100%" /> | <img src="docs/assets/tablet-settings.png" alt="Axiom Settings on landscape tablet" width="100%" /> |
 
 ### Smartphone
 
-| Inicio | Biblioteca | Lector | Citas y notas | Explorar |
+| Home | Library | Reader | Quotes & notes | Explore |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="docs/assets/phone-home.png" alt="Axiom Inicio en móvil" width="100%" /> | <img src="docs/assets/phone-library.png" alt="Axiom Biblioteca en móvil" width="100%" /> | <img src="docs/assets/phone-reader.png" alt="Axiom Lector en móvil" width="100%" /> | <img src="docs/assets/phone-notes.png" alt="Axiom Citas y notas en móvil" width="100%" /> | <img src="docs/assets/phone-explore.png" alt="Axiom Explorar en móvil" width="100%" /> |
+| <img src="docs/assets/phone-home.png" alt="Axiom Home on phone" width="100%" /> | <img src="docs/assets/phone-library.png" alt="Axiom Library on phone" width="100%" /> | <img src="docs/assets/phone-reader.png" alt="Axiom Reader on phone" width="100%" /> | <img src="docs/assets/phone-notes.png" alt="Axiom Quotes and notes on phone" width="100%" /> | <img src="docs/assets/phone-explore.png" alt="Axiom Explore on phone" width="100%" /> |
 
-## Instalación
+## Installation
 
-Descarga la última versión desde [GitHub Releases](https://github.com/PabloValencia14/Axiom/releases/latest) (requiere **Android 7.0 / API 24 o superior**).
+Download the latest release from [GitHub Releases](https://github.com/PabloValencia14/Axiom/releases/latest) (requires **Android 7.0 / API 24 or later**).
 
-### ¿Qué archivo debo descargar?
+### Which file should I download?
 
-| Archivo | Cuándo usarlo |
+| File | When to use it |
 | :--- | :--- |
-| `Axiom-vX.Y.Z-universal.apk` | Compatible con cualquier arquitectura Android; recomendada si no sabes cuál elegir. |
-| `Axiom-vX.Y.Z-arm64-v8a.apk` | Mayoría de móviles y tablets modernas (descarga más ligera). |
-| `Axiom-vX.Y.Z-armeabi-v7a.apk` | Dispositivos ARM de 32 bits más antiguos. |
-| `Axiom-vX.Y.Z-x86_64.apk` | Emuladores y dispositivos x86_64. |
+| `Axiom-vX.Y.Z-universal.apk` | Works on any Android architecture; recommended if you are unsure. |
+| `Axiom-vX.Y.Z-arm64-v8a.apk` | Most modern phones and tablets (smaller download). |
+| `Axiom-vX.Y.Z-armeabi-v7a.apk` | Older 32-bit ARM devices. |
+| `Axiom-vX.Y.Z-x86_64.apk` | Emulators and x86_64 devices. |
 
-Verifica la integridad del archivo descargado comparando su hash con `SHA256SUMS.txt` antes de instalarlo.
+Verify the integrity of the downloaded file by comparing its hash against `SHA256SUMS.txt` before installing.
 
-## Datos y privacidad
+## Data and privacy
 
-Axiom es **local-first**: tu biblioteca, progreso, notas, marcadores, trazos y conversaciones se almacenan en el dispositivo y los tokens de integración se cifran con **Android Keystore**. No incluye rastreadores ni servidores propios.
+Axiom is **local-first**: your library, reading progress, notes, bookmarks, ink strokes, and conversations are stored on the device, and integration tokens are encrypted with **Android Keystore**. There are no trackers and no Axiom-operated servers.
 
-| Función | Procesamiento | Datos enviados / Notas |
+| Feature | Processing | Data sent / Notes |
 | :--- | :--- | :--- |
-| Lectura, biblioteca, notas, citas locales y OCR | Local | Ningún envío externo. OCR latino incluido (no garantiza alfabetos no latinos). |
-| Escáner de documentos | Local (ML Kit) | Puede obtener componentes a través de Google Play Services. |
-| Traducción completa (predeterminada) | Local (ML Kit) | Requiere descargar modelos de idioma la primera vez; después procesa en el dispositivo. |
-| Traducción de página / modo en línea | Remoto | Envía el texto a Google Translate. Un HTTP 429 cancela la exportación sin publicar copias parciales. |
-| *Abrir paper completo* desde una cita | Remoto (al pulsar) | Envía solo el título o identificador (arXiv/DOI) a [OpenAlex](https://help.openalex.org/api/) o al enlace HTTPS público; nunca envía el PDF abierto. Límite: 100 MB. |
-| Google Drive / Catálogos OPDS | Remoto (opcional) | Solo cuando se configuran y activan. La autorización de Drive está ligada a la cuenta. |
-| Asistente de IA (ChatGPT / OpenRouter) | Remoto (opcional) | Solo tras consentimiento explícito por documento. OpenRouter recibe solo fragmentos en documentos largos. |
+| Reading, library, notes, local citations, and OCR | On-device | Nothing sent externally. Bundled Latin OCR (non-Latin scripts are not guaranteed). |
+| Document scanner | On-device (ML Kit) | May fetch components through Google Play Services. |
+| Full-document translation (default) | On-device (ML Kit) | Requires downloading language models once; processes locally afterward. |
+| Page translation / online mode | Remote | Sends text to Google Translate. HTTP 429 aborts export without publishing partial copies. |
+| *Open full paper* from a citation | Remote (on tap) | Sends only the title or identifier (arXiv/DOI) to [OpenAlex](https://help.openalex.org/api/) or the public HTTPS link; never uploads the open PDF. Limit: 100 MB. |
+| Google Drive / OPDS catalogs | Remote (optional) | Only when configured and enabled. Drive authorization is bound to the selected account. |
+| AI assistant (ChatGPT / OpenRouter) | Remote (optional) | Only after explicit per-document consent. OpenRouter receives only relevant chunks for long documents. |
 
-### Compatibilidad de formatos
+### Format compatibility
 
-| Formato | Estado | Notas |
+| Format | Status | Notes |
 | :--- | :---: | :--- |
-| **EPUB** | Completo | Límites de seguridad: 2 MiB/miembro descomprimido, 16 MiB acumulados, 10.000 entradas y 2.000 elementos de *spine*. |
-| **PDF** | Completo | Citas/bibliografía local (últimas 80 páginas / 1 M caracteres), OCR latino, traducción nativa preservando estructura y edición no destructiva. |
-| **CBZ** | Completo | Controles de página fija (sin reflujo EPUB). |
-| **TXT / Markdown / FB2 / DOCX** | Completo | Lectura fluida y traducción nativa (DOCX conserva estructura y recursos, aunque puede repaginarse). |
-| **MOBI / AZW / AZW3** | Conversión local | Solo archivos **sin DRM**; conversión explícita a EPUB mediante `libmobi` vendorizado. No se elimina ni evade DRM. |
-| **CBR, DOC, RTF, DJV/DJVU, CHM** | No implementado | Reconocidos por la aplicación, pero sin motor de lectura en esta versión. |
+| **EPUB** | Full | Safety limits: 2 MiB/uncompressed member, 16 MiB cumulative, 10,000 entries, and 2,000 spine items. |
+| **PDF** | Full | Local citations/bibliography (last 80 pages / 1 M characters), Latin OCR, native layout-preserving translation, and non-destructive editing. |
+| **CBZ** | Full | Fixed-page controls (no EPUB reflow). |
+| **TXT / Markdown / FB2 / DOCX** | Full | Reflowable reading and native translation (DOCX preserves structure and resources, though pagination may shift). |
+| **MOBI / AZW / AZW3** | Local conversion | **DRM-free** files only; explicit conversion to EPUB via vendored `libmobi`. DRM is never removed or bypassed. |
+| **CBR, DOC, RTF, DJV/DJVU, CHM** | Not implemented | Recognized by the app, but no reader engine is included in this version. |
 
-### Límites conocidos
+### Known limitations
 
-- **Límites de archivo:** documentos 256 MiB, portadas 8 MiB, *snapshots* 16 MiB, páginas de catálogo 4 MiB.
-- **Traducción automática:** puede contener errores y requiere revisión; en PDF, fuentes Type3, texto vertical, transparencias o colisiones junto a fórmulas provocan un rechazo explícito sin recortar texto ni publicar resultados parciales.
-- **Escaneo automático de biblioteca:** conserva metadatos, anotaciones y papelera; se limita a una ejecución cada 30 s al reanudar la app (la actualización manual es inmediata).
-- **Firmas PDF:** marca visual en una copia; sin certificado ni validación criptográfica.
+- **File limits:** documents 256 MiB, covers 8 MiB, sync snapshots 16 MiB, catalog pages 4 MiB.
+- **Machine translation:** may contain errors and requires review; in PDFs, Type3 fonts, vertical text, transparencies, or collisions near formulas trigger an explicit rejection without clipping text or publishing partial output.
+- **Automatic library scan:** preserves metadata, annotations, and trash state; throttled to once every 30 s on app resume (manual refresh is immediate).
+- **PDF signatures:** visual mark placed on a copy; no certificate or cryptographic validation.
 
 > [!CAUTION]
-> **Privacidad en issues y PRs:** no publiques libros, claves, bases de datos, registros sin redactar, capturas privadas ni datos personales.
+> **Privacy in issues and PRs:** do not post books, keys, databases, unredacted logs, private screenshots, or personal data.
 
-## Documentación
+## Documentation
 
-- [Guía de funcionalidades (docs/features.md)](docs/features.md)
-- [Historial de cambios (CHANGELOG.md)](CHANGELOG.md)
-- [Guía de contribución y compilación local (CONTRIBUTING.md)](CONTRIBUTING.md)
-- [Código de conducta (CODE_OF_CONDUCT.md)](CODE_OF_CONDUCT.md)
-- [Política de seguridad y reporte privado (SECURITY.md)](SECURITY.md)
+- [Features guide (docs/features.md)](docs/features.md)
+- [Changelog (CHANGELOG.md)](CHANGELOG.md)
+- [Contributing & local build guide (CONTRIBUTING.md)](CONTRIBUTING.md)
+- [Code of conduct (CODE_OF_CONDUCT.md)](CODE_OF_CONDUCT.md)
+- [Security policy & private reporting (SECURITY.md)](SECURITY.md)
 
-## Contribuir
+## Contributing
 
-Las correcciones pequeñas y bien acotadas tienen mayor probabilidad de integrarse rápido. Para funciones grandes o cambios de arquitectura, abre antes una incidencia para acordar el enfoque.
+Small, focused bug fixes are the most likely to be merged quickly. For large features or architectural changes, open an issue first to agree on the approach.
 
-- Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de informar de un fallo o abrir una pull request (incluye los requisitos de compilación y pruebas).
-- Revisa nuestro [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- Para vulnerabilidades de seguridad, sigue el proceso privado de [SECURITY.md](SECURITY.md).
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before filing a bug or opening a pull request (includes build and test requirements).
+- Review our [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- For security vulnerabilities, follow the private reporting process in [SECURITY.md](SECURITY.md).
 
-## Licencia
+## License
 
-El código propio de este repositorio se distribuye bajo la licencia **GNU Affero General Public License v3.0 o posterior** (`AGPL-3.0-or-later`). Consulta [LICENSE](LICENSE).
+First-party code in this repository is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`). See [LICENSE](LICENSE).
 
-Avisos de terceros:
+Third-party notices:
 
-- `libmobi` (`app/src/main/cpp/third_party/libmobi/`) conserva **LGPL-3.0-or-later** y sus avisos incluidos.
-- El conversor y su aviso conservan la licencia indicada en su fuente; `miniz` incluye aviso de dominio público.
-- Las dependencias Gradle mantienen sus respectivas licencias.
-- La insignia `google_translate_attribution.png` procede del [paquete oficial de atribución de Google Translate](https://docs.cloud.google.com/translate/attribution), se conserva sin modificar y está sujeta a sus directrices de marca.
+- `libmobi` (`app/src/main/cpp/third_party/libmobi/`) retains **LGPL-3.0-or-later** and its included notices.
+- The converter and its notice retain the license stated in their source; `miniz` includes a public-domain notice.
+- Gradle dependencies remain under their respective licenses.
+- The `google_translate_attribution.png` badge comes from the [official Google Translate attribution pack](https://docs.cloud.google.com/translate/attribution), is kept unmodified, and is subject to its brand guidelines.
 
-## Marcas y forks
+## Trademarks and forks
 
-La licencia AGPL cubre **únicamente el código fuente**. No otorga derechos sobre el nombre **Axiom** ni sobre su icono o marca.
+The AGPL license covers **source code only**. It does not grant rights to the **Axiom** name, icon, or branding.
 
-Si distribuyes un *fork* o una compilación derivada:
+If you distribute a fork or derivative build:
 
-- **Usa tu propia marca:** sustituye el nombre **Axiom**, el `applicationId` y el icono en cualquier publicación, repositorio derivado o listado.
-- **Deja claro que no es oficial:** indica explícitamente que tu proyecto es una versión no oficial y que no está afiliado ni respaldado por este repositorio.
+- **Use your own branding:** replace the **Axiom** name, `applicationId`, and icon in any published builds, derivative repositories, or listings.
+- **Clarify that it is unofficial:** state clearly that your project is an unofficial version and is not affiliated with or endorsed by this repository.

@@ -1,34 +1,34 @@
-## Resumen
+## Summary
 
-<!-- Explica qué cambia y por qué. -->
+<!-- Explain what changed and why. -->
 
-## Tipo de cambio
+## Type of change
 
-- [ ] Corrección de error (`fix`)
-- [ ] Nueva función (`feat`)
-- [ ] Refactorización / rendimiento (`refactor`)
-- [ ] Documentación (`docs`)
-- [ ] Pruebas (`test`)
+- [ ] Bug fix (`fix`)
+- [ ] New feature (`feat`)
+- [ ] Refactor / performance (`refactor`)
+- [ ] Documentation (`docs`)
+- [ ] Tests (`test`)
 
-## Capturas (si aplica a la interfaz)
+## Screenshots (if UI is affected)
 
-<!-- Usa únicamente datos sintéticos y recorta la barra de notificaciones si contiene información privada. -->
+<!-- Use synthetic data only and crop the notification bar if it contains private information. -->
 
-## Comprobaciones
+## Checks
 
 - [ ] `./gradlew testDebugUnitTest`
 - [ ] `./gradlew assembleDebug`
-- [ ] `./gradlew assembleDebugAndroidTest` (si aplica)
-- [ ] Pruebas instrumentadas en dispositivo autorizado (`adb -s SERIAL`), si aplica
-- [ ] CI en verde
+- [ ] `./gradlew assembleDebugAndroidTest` (if applicable)
+- [ ] Instrumented tests on an authorized device (`adb -s SERIAL`), if applicable
+- [ ] CI passing
 
-## Privacidad, licencias y compatibilidad
+## Privacy, licensing, and compatibility
 
-- [ ] No incluí libros, datos de usuarios, capturas privadas, credenciales, `local.properties` ni artefactos de compilación.
-- [ ] Revisé compatibilidad de persistencia y esquemas de Room (`app/schemas/`), si aplica.
-- [ ] Conservé avisos y licencias de terceros (`libmobi`, `miniz`, atribución de Google Translate).
-- [ ] He revisado y probado personalmente el código (indicar abajo si se usó asistencia de IA).
+- [ ] No books, user data, private screenshots, credentials, `local.properties`, or build artifacts included.
+- [ ] Checked persistence compatibility and Room schemas (`app/schemas/`), if applicable.
+- [ ] Preserved third-party notices and licenses (`libmobi`, `miniz`, Google Translate attribution).
+- [ ] Personally reviewed and tested the code (note below if AI assistance was used).
 
-Asistencia de IA: <!-- Ninguna / Sí (describe brevemente en qué se usó y cómo se revisó). -->
+AI assistance: <!-- None / Yes (briefly describe what it was used for and how it was reviewed). -->
 
-Relacionado: #
+Related: #

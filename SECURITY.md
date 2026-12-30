@@ -1,28 +1,28 @@
-# Política de seguridad
+# Security Policy
 
-La privacidad y la seguridad de los documentos locales de quienes usan Axiom son prioritarias.
+The privacy and security of Axiom users' local documents are a priority.
 
-## Versiones soportadas
+## Supported Versions
 
-| Versión | Estado |
+| Version | Status |
 | :--- | :--- |
-| Última release en `main` (`v1.5.x`) | Soportada |
-| Versiones anteriores | Sin soporte de seguridad; actualiza a la última release |
+| Latest release on `main` (`v1.5.x`) | Supported |
+| Older versions | No security support; please update to the latest release |
 
-## Cómo reportar una vulnerabilidad
+## Reporting a Vulnerability
 
-**No** publiques vulnerabilidades, tokens, claves, libros, bases de datos, registros sin redactar ni capturas con datos personales en incidencias o pull requests públicas.
+Do **not** post vulnerabilities, tokens, keys, books, databases, unredacted logs, or screenshots containing personal data in public issues or pull requests.
 
-1. Usa **Report a vulnerability** en la pestaña **Security** de GitHub ([abrir aviso privado](https://github.com/PabloValencia14/Axiom/security/advisories/new)).
-2. Si esa opción no estuviera disponible, contacta de forma privada al mantenedor mediante el correo de seguridad publicado en su perfil de GitHub.
-3. Incluye:
-   - Componente afectado (lector, conversión nativa, Drive, IA, OpenAlex, OCR, etc.).
-   - Impacto estimado.
-   - Pasos mínimos de reproducción o prueba de concepto **sin datos de terceros**.
+1. Use **Report a vulnerability** in the GitHub **Security** tab ([open a private advisory](https://github.com/PabloValencia14/Axiom/security/advisories/new)).
+2. If that option is unavailable, contact the maintainer privately using the security email listed on their GitHub profile.
+3. Include:
+   - Affected component (reader, native conversion, Drive, AI, OpenAlex, OCR, etc.).
+   - Estimated impact.
+   - Minimal reproduction steps or proof of concept **without third-party data**.
 
-No existe un SLA de respuesta garantizado, pero se revisarán los avisos tan pronto como sea posible.
+There is no guaranteed response SLA, but reports will be reviewed as soon as possible.
 
-## Alcance y credenciales
+## Scope and Credentials
 
-- Si una credencial personal (OpenRouter, Google Drive, ChatGPT, keystore) quedó expuesta, **revócala primero** con su proveedor antes de enviar el reporte.
-- No incluyas secretos reales, archivos privados ni bases de datos de biblioteca en ningún informe.
+- If a personal credential (OpenRouter, Google Drive, ChatGPT, keystore) was exposed, **revoke it first** with its provider before submitting the report.
+- Never include real secrets, private files, or library databases in any report.

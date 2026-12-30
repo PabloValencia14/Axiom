@@ -1,82 +1,82 @@
-# Guía de funcionalidades de Axiom
+# Axiom Features Guide
 
-Este documento amplía el resumen de [README.md](../README.md) con el detalle de cada área de la aplicación, cómo funcionan las integraciones opcionales y las especificaciones técnicas relevantes.
-
----
-
-## 1. Biblioteca local
-
-- Organización por **Todos**, **Autores**, **Series**, **Colecciones**, **Formatos** y **Carpetas**.
-- Estados de lectura (**Para leer**, **Leyendo ahora**, **Leídos**, **Favoritos**) y **papelera segura**.
-- Búsqueda, filtrado y ordenamiento ejecutados fuera del hilo principal para mantener fluidez en bibliotecas grandes.
-- Escaneo automático de carpetas al reanudar la app (limitado a una ejecución cada 30 s; la actualización manual es inmediata) que conserva metadatos, anotaciones y el estado de la papelera.
-
-## 2. Lector adaptable
-
-- Navegación adaptativa pensada para tablet y móvil (`NavigationRail` en pantallas anchas, `NavigationBar` en smartphone).
-- Modos de **página simple** y **doble página** en horizontal.
-- Temas de lectura claros, oscuros y de alto contraste, controles accesibles (48 dp), barras modulares flotantes y bloqueo de movimiento/rotación.
-- Caché compartida de páginas (32–128 MiB) para acelerar el paso de página y el zoom.
-- Compatible con lectura de **EPUB**, **PDF**, **CBZ**, **TXT**, **Markdown**, **FB2** y **DOCX**, más conversión local explícita de **MOBI / AZW / AZW3 sin DRM** a EPUB (sin eliminar ni evadir DRM).
-
-## 3. Papers académicos y citas
-
-- Pantalla dedicada para **buscar artículos científicos en arXiv** por título, autor o tema, filtrar por disciplina, descargar el PDF con indicador de progreso y abrirlo directamente.
-- **Resolución local de citas** numéricas y autor/año dentro de PDFs académicos y vista de la bibliografía final (analiza hasta las últimas 80 páginas / 1 M de caracteres).
-- Acción opcional **Abrir paper completo** desde una cita: consulta únicamente el título o identificador (arXiv/DOI) en [OpenAlex](https://help.openalex.org/api/) o el enlace HTTPS público (límite de 100 MB) y nunca envía el PDF que estás leyendo.
-
-## 4. Herramientas PDF y escáner
-
-- **Gestor de páginas no destructivo:** permite eliminar o reorganizar páginas guardando el resultado en una copia sin alterar el archivo original.
-- **OCR latino integrado:** genera una capa de texto buscable en documentos escaneados (el soporte de alfabetos no latinos no está garantizado).
-- **Escáner de documentos** basado en ML Kit (puede descargar componentes mediante Google Play Services).
-- **Firmas visuales PDF:** permite añadir una marca gráfica en una copia del PDF. **Importante:** son anotaciones visuales, no firmas criptográficas con certificado.
-- **Exportación** de contenido a imagen o texto.
-
-## 5. Cómics y manga
-
-- Sección dedicada para **buscar cómics y manga** en catálogos externos.
-- Filtro de capítulos por idioma (**Español**, **Inglés**, **Todos**).
-- Descarga local y lectura directa en formato **CBZ** con controles de página fija.
-
-## 6. Citas, notas, diario y stylus
-
-- Subrayados, marcadores y notas vinculados al documento abierto, centralizados en la vista de **Citas y notas** / **Diario de lectura**.
-- Soporte de **escritura a mano con stylus** sobre el documento.
-
-## 7. Traducción integrada
-
-- **Traducción completa local (predeterminada):** utiliza **ML Kit (Google Translate)** en el dispositivo, sin límite por párrafo una vez descargado el modelo de idioma.
-- En **PDF**, reconstruye los párrafos nativos intentando conservar maquetación, gráficos vectoriales, imágenes, fórmulas y citas. Cuando detecta fuentes Type3, texto vertical, transparencias o colisiones junto a fórmulas, rechaza la operación explícitamente sin recortar texto ni publicar copias parciales.
-- **Traducción de página / modo en línea (opcional):** envía el texto a Google Translate. Un error HTTP 429 cancela la exportación sin guardar resultados incompletos.
-- La traducción automática puede contener errores y requiere revisión.
-
-## 8. Lectura en voz alta y estadísticas
-
-- **Voz (TTS):** lectura en voz alta del documento con cancelación limpia.
-- **Estadísticas de lectura:** registro diario, racha actual, metas diarias y gráficos semanales de tiempo de lectura.
-
-## 9. Explorar y catálogos OPDS
-
-- Acceso a catálogos **OPDS** externos para explorar y descargar libros directamente a la biblioteca local (límite de 4 MiB por página de catálogo).
-
-## 10. Sincronización opcional (Google Drive)
-
-- Sincronización mediante **instantáneas (v4)** en tu propia cuenta de Google Drive, ligada a la cuenta autorizada.
-- Conserva la identidad persistente de notas y marcadores junto con registros de borrado (*tombstones*) para evitar resurrecciones al sincronizar entre dispositivos.
-- Agrupa solicitudes inmediatas durante 20 s para reducir tráfico y escrituras redundantes.
-
-## 11. Asistente de IA opcional
-
-- Permite hacer preguntas sobre el documento abierto con **citas de página**.
-- Soporta **ChatGPT** ([Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), sin clave API propia) y **OpenRouter** (con clave propia).
-- Solicita consentimiento explícito antes del primer envío de cada documento. Con OpenRouter, en documentos largos se envían únicamente fragmentos relevantes.
-- Las credenciales y tokens se almacenan cifrados mediante **Android Keystore**.
+This document expands on the overview in [README.md](../README.md) with details on each area of the app, how optional integrations work, and relevant technical specifications.
 
 ---
 
-## Límites técnicos de referencia
+## 1. Local library
 
-- **Tamaño máximo:** documentos 256 MiB · portadas 8 MiB · *snapshots* de sincronización 16 MiB · páginas OPDS 4 MiB · descarga de paper desde cita 100 MB.
-- **Seguridad EPUB:** 2 MiB por miembro descomprimido, 16 MiB acumulados, 10.000 entradas y 2.000 elementos de *spine*.
-- **Formatos aún sin motor de lectura:** `CBR`, `DOC`, `RTF`, `DJV/DJVU`, `CHM` (reconocidos por la app, pero sin soporte de lectura en esta versión).
+- Organized by **All**, **Authors**, **Series**, **Collections**, **Formats**, and **Folders**.
+- Reading statuses (**To read**, **Reading now**, **Read**, **Favorites**) and a **safe trash bin**.
+- Search, filtering, and sorting run off the main thread to stay responsive with large libraries.
+- Automatic folder scanning on app resume (throttled to once every 30 s; manual refresh is immediate), preserving metadata, annotations, and trash state.
+
+## 2. Adaptive reader
+
+- Adaptive navigation tailored for tablets and phones (`NavigationRail` on wide screens, `NavigationBar` on smartphones).
+- **Single-page** and **two-page spread** modes in landscape.
+- Light, dark, and high-contrast reading themes, accessible touch targets (48 dp), modular floating toolbars, and movement/rotation lock.
+- Shared page bitmap cache (32–128 MiB) for faster page turns and zooming.
+- Supports **EPUB**, **PDF**, **CBZ**, **TXT**, **Markdown**, **FB2**, and **DOCX**, plus explicit local conversion of **DRM-free MOBI / AZW / AZW3** to EPUB (DRM is never removed or bypassed).
+
+## 3. Academic papers & citations
+
+- Dedicated screen to **search scientific papers on arXiv** by title, author, or topic, filter by discipline, download the PDF with a progress indicator, and open it directly.
+- **Local citation resolution** for numeric and author-year references inside academic PDFs, with a preview of the bibliography entry (indexes up to the final 80 pages / 1 M characters).
+- Optional **Open full paper** action from a citation: queries only the title or identifier (arXiv/DOI) on [OpenAlex](https://help.openalex.org/api/) or the public HTTPS link (100 MB limit) and never uploads the PDF you are reading.
+
+## 4. PDF tools & scanner
+
+- **Non-destructive page manager:** delete or reorder pages and save the result as a new copy without modifying the original file.
+- **Built-in Latin OCR:** creates a searchable text layer on scanned documents (non-Latin scripts are not guaranteed).
+- **Document scanner** powered by ML Kit (may download components via Google Play Services).
+- **Visual PDF signatures:** places a graphic mark on a copy of the PDF. **Important:** these are visual annotations, not certificate-backed cryptographic signatures.
+- **Export** content to image or text.
+
+## 5. Comics & manga
+
+- Dedicated section to **search comics and manga** in external catalogs.
+- Chapter language filter (**Spanish**, **English**, **All**).
+- Local download and direct **CBZ** reading with fixed-page controls.
+
+## 6. Quotes, notes, journal & stylus
+
+- Highlights, bookmarks, and notes linked to the open document, gathered in the **Quotes & notes** / **Reading journal** view.
+- **Stylus handwriting** support directly over the document.
+
+## 7. Built-in translation
+
+- **On-device full-document translation (default):** powered by **ML Kit (Google Translate)** locally, with no per-paragraph cap once the language model is downloaded.
+- In **PDFs**, rebuilds native paragraphs while preserving layout, vector graphics, images, formulas, and citations. When Type3 fonts, vertical text, transparencies, or collisions near formulas are detected, the operation is explicitly rejected without clipping text or publishing partial copies.
+- **Page translation / online mode (optional):** sends text to Google Translate. An HTTP 429 error aborts export without saving incomplete results.
+- Machine translation may contain errors and requires review.
+
+## 8. Read aloud & statistics
+
+- **Voice (TTS):** read the document aloud with clean cancellation.
+- **Reading stats:** daily log, current streak, daily goals, and weekly reading-time charts.
+
+## 9. Explore & OPDS catalogs
+
+- Browse external **OPDS** catalogs and download books directly into your local library (4 MiB limit per catalog page).
+
+## 10. Optional sync (Google Drive)
+
+- Syncs using **portable snapshots (v4)** in your own Google Drive account, bound to the authorized account.
+- Preserves persistent note and bookmark identities together with deletion records (*tombstones*) to prevent resurrecting deleted items across devices.
+- Coalesces immediate requests for 20 s to reduce redundant traffic and writes.
+
+## 11. Optional AI assistant
+
+- Ask questions about the open document with **page citations**.
+- Supports **ChatGPT** ([Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), no personal API key required) and **OpenRouter** (bring your own key).
+- Requests explicit consent before the first send for each document. With OpenRouter, long documents send only relevant chunks.
+- Credentials and tokens are stored encrypted using **Android Keystore**.
+
+---
+
+## Technical limits reference
+
+- **Maximum sizes:** documents 256 MiB · covers 8 MiB · sync snapshots 16 MiB · OPDS catalog pages 4 MiB · paper download from citation 100 MB.
+- **EPUB safety:** 2 MiB per uncompressed member, 16 MiB cumulative, 10,000 entries, and 2,000 spine items.
+- **Formats without a reader engine yet:** `CBR`, `DOC`, `RTF`, `DJV/DJVU`, `CHM` (recognized by the app, but not readable in this version).

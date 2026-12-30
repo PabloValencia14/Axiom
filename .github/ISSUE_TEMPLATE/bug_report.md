@@ -1,31 +1,31 @@
 ---
-name: Informe de error
-about: Reporta un fallo reproducible sin compartir datos privados
+name: Bug report
+about: Report a reproducible bug without sharing private data
 labels: bug
 ---
 
-## Qué ocurrió
+## What happened
 
-<!-- Descripción clara y concisa del error. -->
+<!-- Clear and concise description of the bug. -->
 
-## Pasos para reproducirlo
+## Steps to reproduce
 
 1.
 2.
 3.
 
-## Resultado esperado
+## Expected behavior
 
-## Entorno
+## Environment
 
-- Dispositivo: <!-- p. ej. Xiaomi Pad 7 / Pixel 8 -->
-- Versión de Android:
-- Versión de Axiom / commit:
-- Formato del documento (si aplica): <!-- PDF, EPUB, CBZ, MOBI... -->
+- Device: <!-- e.g., Xiaomi Pad 7 / Pixel 8 -->
+- Android version:
+- Axiom version / commit:
+- Document format (if applicable): <!-- PDF, EPUB, CBZ, MOBI... -->
 
-## Registros relevantes (redactados)
+## Relevant logs (redacted)
 
-<!-- Pega aquí solo las líneas necesarias del logcat o stack trace, eliminando rutas personales, tokens o nombres de libros privados. -->
+<!-- Paste only the necessary logcat or stack trace lines, removing personal paths, tokens, or private book titles. -->
 
 > [!CAUTION]
-> No adjuntes libros, bases de datos, claves, tokens, datos personales ni capturas privadas.
+> Do not attach books, databases, keys, tokens, personal data, or private screenshots.

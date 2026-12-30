@@ -1,21 +1,21 @@
 ---
-name: Solicitud de función
-about: Propón una mejora o cambio de arquitectura antes de abrir una PR grande
+name: Feature request
+about: Propose an improvement or architectural change before opening a large PR
 labels: enhancement
 ---
 
-## Necesidad o problema
+## Problem or need
 
-<!-- ¿Qué problema real resuelve esta propuesta? -->
+<!-- What real problem does this proposal solve? -->
 
-## Comportamiento propuesto
+## Proposed behavior
 
-<!-- Describe la solución de forma concreta. -->
+<!-- Describe the solution concretely. -->
 
-## Alternativas consideradas
+## Alternatives considered
 
-## Impacto en privacidad, compatibilidad o rendimiento
+## Impact on privacy, compatibility, or performance
 
-<!-- Indica si requiere permisos nuevos, red, cambios de esquema Room o dependencias nuevas. -->
+<!-- Note whether this requires new permissions, network access, Room schema changes, or new dependencies. -->
 
-> No incluyas datos personales ni documentos privados de tu biblioteca.
+> Do not include personal data or private documents from your library.
