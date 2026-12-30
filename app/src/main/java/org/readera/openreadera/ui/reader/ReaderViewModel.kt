@@ -38,6 +38,7 @@ import org.readera.openreadera.ui.reader.components.DrawingTool
 import org.readera.openreadera.ui.reader.components.ReaderRenderCache
 import org.readera.openreadera.ui.reader.components.ZoomTile
 import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
+import org.readera.openreadera.ui.reader.components.ZoomTileSpec
 import org.readera.openreadera.ui.reader.components.readerPrefetchPages
 import java.io.File
 import java.util.Locale
@@ -147,6 +148,13 @@ class ReaderViewModel(
     private var activeRenderJob: Job? = null
     private var prefetchJob: Job? = null
     private var zoomTileJob: Job? = null
+    private data class ZoomTileRequest(
+        val page: Int,
+        val scale: Float,
+        val spec: ZoomTileSpec,
+        val options: RenderOptions
+    )
+    @Volatile private var pendingZoomRequest: ZoomTileRequest? = null
     private var progressDebounceJob: Job? = null
     private var renderOptionsJob: Job? = null
     private var searchJob: Job? = null
@@ -282,6 +290,7 @@ class ReaderViewModel(
         activeRenderJob?.cancel()
         prefetchJob?.cancel()
         zoomTileJob?.cancel()
+        pendingZoomRequest = null
         renderCache.clear()
         if (_uiState.value.zoomTile != null) {
             _uiState.update { it.copy(zoomTile = null) }
@@ -448,6 +457,7 @@ class ReaderViewModel(
         val supportsRegion = docEngine is AndroidPdfEngine || docEngine is CbzEngine
         if (!supportsRegion || clampedScale < ZoomTileGeometry.MIN_TILE_ZOOM || isDoublePageMode(state.settings)) {
             zoomTileJob?.cancel()
+            pendingZoomRequest = null
             if (state.zoomTile != null) _uiState.update { it.copy(zoomTile = null) }
             return
         }
@@ -467,48 +477,65 @@ class ReaderViewModel(
             if (ZoomTileGeometry.tileCovers(existing, page, clampedScale, spec)) return
         }
         val options = createRenderOptions(state.settings)
-        zoomTileJob?.cancel()
+        val request = ZoomTileRequest(page, clampedScale, spec, options)
+        pendingZoomRequest = request
+        if (zoomTileJob?.isActive == true) {
+            // Let the in-flight render finish so the page sharpens progressively during pinch/pan;
+            // the worker loop will immediately pick up this latest request next.
+            return
+        }
         zoomTileJob = viewModelScope.launch {
-            delay(90L)
-            val bitmap = withContext(Dispatchers.IO) {
-                val renderContext = currentCoroutineContext()
-                var allocated: Bitmap? = null
-                try {
-                    renderContext.ensureActive()
-                    val tileBitmap = Bitmap.createBitmap(
-                        spec.bitmapWidth,
-                        spec.bitmapHeight,
-                        Bitmap.Config.ARGB_8888
-                    ).apply { density = 480 }
-                    allocated = tileBitmap
-                    val regionOptions = if (docEngine is AndroidPdfEngine) options.copy(
-                        zoom = clampedScale,
-                        nightMode = false,
-                        oledMode = false,
-                        twilightMode = false,
-                        consoleMode = false
-                    ) else options.copy(zoom = clampedScale)
-                    val ok = docEngine.renderPageRegion(page, spec.renderRegion, tileBitmap, regionOptions)
-                    renderContext.ensureActive()
-                    if (ok) tileBitmap else {
-                        tileBitmap.recycle()
+            while (true) {
+                val next = pendingZoomRequest ?: break
+                pendingZoomRequest = null
+                val currentEngine = engine ?: break
+                val currentState = _uiState.value
+                if (next.page != currentState.currentPage) continue
+                currentState.zoomTile?.let { existing ->
+                    if (ZoomTileGeometry.tileCovers(existing, next.page, next.scale, next.spec)) {
+                        continue
+                    }
+                }
+                val bitmap = withContext(Dispatchers.IO) {
+                    val renderContext = currentCoroutineContext()
+                    var allocated: Bitmap? = null
+                    try {
+                        renderContext.ensureActive()
+                        val tileBitmap = Bitmap.createBitmap(
+                            next.spec.bitmapWidth,
+                            next.spec.bitmapHeight,
+                            Bitmap.Config.ARGB_8888
+                        ).apply { density = 480 }
+                        allocated = tileBitmap
+                        val regionOptions = if (currentEngine is AndroidPdfEngine) next.options.copy(
+                            zoom = next.scale,
+                            nightMode = false,
+                            oledMode = false,
+                            twilightMode = false,
+                            consoleMode = false
+                        ) else next.options.copy(zoom = next.scale)
+                        val ok = currentEngine.renderPageRegion(next.page, next.spec.renderRegion, tileBitmap, regionOptions)
+                        renderContext.ensureActive()
+                        if (ok) tileBitmap else {
+                            tileBitmap.recycle()
+                            null
+                        }
+                    } catch (cancelled: CancellationException) {
+                        allocated?.recycle()
+                        throw cancelled
+                    } catch (e: Exception) {
+                        allocated?.recycle()
+                        Log.w(TAG, "Error rendering zoom tile for page ${next.page}", e)
                         null
                     }
-                } catch (cancelled: CancellationException) {
-                    allocated?.recycle()
-                    throw cancelled
-                } catch (e: Exception) {
-                    allocated?.recycle()
-                    Log.w(TAG, "Error rendering zoom tile for page $page", e)
-                    null
+                } ?: continue
+                if (engine === currentEngine && _uiState.value.currentPage == next.page) {
+                    _uiState.update {
+                        it.copy(zoomTile = ZoomTile(next.page, next.spec.renderRegion, next.scale, bitmap))
+                    }
+                } else {
+                    bitmap.recycle()
                 }
-            } ?: return@launch
-            if (engine === docEngine && _uiState.value.currentPage == page) {
-                _uiState.update {
-                    it.copy(zoomTile = ZoomTile(page, spec.renderRegion, clampedScale, bitmap))
-                }
-            } else {
-                bitmap.recycle()
             }
         }
     }

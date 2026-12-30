@@ -74,7 +74,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import org.readera.openreadera.ui.reader.components.DictionaryTranslationDialog
 import org.readera.openreadera.ui.reader.components.PageDrawingGeometry
+import org.readera.openreadera.ui.reader.components.PageTextSelection
+import org.readera.openreadera.ui.reader.components.PageTextSelectionOverlay
+import org.readera.openreadera.ui.reader.components.QuoteCardDialog
+import org.readera.openreadera.ui.reader.components.TextHighlightSelectionBar
 import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
@@ -325,9 +330,18 @@ fun ReaderScreen(
         }
     }
 
+    var activeTextSelection by remember { mutableStateOf<PageTextSelection?>(null) }
+    var showSelectionNoteDialog by remember { mutableStateOf(false) }
+    var showSelectionQuoteCardDialog by remember { mutableStateOf(false) }
+    var showSelectionDictDialog by remember { mutableStateOf(false) }
+    var selectionDictInitialTab by remember { mutableIntStateOf(0) }
+    var selectionDictTerm by remember { mutableStateOf("") }
+
     BackHandler {
         if (isPresenting) {
             exitPresentation()
+        } else if (activeTextSelection != null) {
+            activeTextSelection = null
         } else if (state.isControlsVisible && !isWindowed) {
             viewModel.toggleControls()
         } else {
@@ -360,6 +374,7 @@ fun ReaderScreen(
         settledZoomScale = 1.0f
         panOffset = Offset.Zero
         pageDragOffset = 0f
+        activeTextSelection = null
     }
     LaunchedEffect(zoomScale, panOffset, viewportSize, state.currentPage, state.settings.theme, state.currentPageBitmap) {
         viewModel.updateZoomViewport(
@@ -853,7 +868,7 @@ fun ReaderScreen(
                 .clipToBounds()
                 .nestedScroll(writingScrollGuard)
                 .onSizeChanged { size ->
-                    if (isFixedDoc && size.width > 0 && size.height > 0) {
+                    if (size.width > 0 && size.height > 0) {
                         viewportSize = size
                         viewModel.setViewportDimensions(size.width, size.height)
                     }
@@ -947,6 +962,16 @@ fun ReaderScreen(
                                                 removedStrokes = viewModel.strokesForRemovedPage(pageIndex),
                                                 onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                             )
+                                            PageTextSelectionOverlay(
+                                                modifier = Modifier.matchParentSize(),
+                                                page = pageIndex,
+                                                pageAspectRatio = viewModel.getPageAspectRatio(pageIndex),
+                                                pageTextLayout = state.pageText[pageIndex]?.layout,
+                                                enabled = !state.writingMode && !isPresenting,
+                                                zoomScale = zoomScale,
+                                                selection = activeTextSelection,
+                                                onSelectionChanged = { activeTextSelection = it }
+                                            )
                                         } else {
                                             CircularProgressIndicator(
                                                 modifier = Modifier.size(28.dp),
@@ -995,6 +1020,15 @@ fun ReaderScreen(
                                         removedStrokes = viewModel.strokesForRemovedPage(state.currentPage),
                                         onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                     )
+                                    PageTextSelectionOverlay(
+                                        page = state.currentPage,
+                                        pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage),
+                                        pageTextLayout = state.pageText[state.currentPage]?.layout,
+                                        enabled = !state.writingMode && !isPresenting,
+                                        zoomScale = zoomScale,
+                                        selection = activeTextSelection,
+                                        onSelectionChanged = { activeTextSelection = it }
+                                    )
                                 }
 
                                 Spacer(
@@ -1040,6 +1074,15 @@ fun ReaderScreen(
                                         onCitation = if (state.book?.format?.equals("PDF", true) == true && !isPresenting) ({ citationTarget = it }) else null,
                                             removedStrokes = viewModel.strokesForRemovedPage(state.currentPage + 1),
                                             onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
+                                        )
+                                        PageTextSelectionOverlay(
+                                            page = state.currentPage + 1,
+                                            pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage + 1),
+                                            pageTextLayout = state.pageText[state.currentPage + 1]?.layout,
+                                            enabled = !state.writingMode && !isPresenting,
+                                            zoomScale = zoomScale,
+                                            selection = activeTextSelection,
+                                            onSelectionChanged = { activeTextSelection = it }
                                         )
                                     }
                                 }
@@ -1099,6 +1142,15 @@ fun ReaderScreen(
                                     removedStrokes = viewModel.strokesForRemovedPage(state.currentPage),
                                     onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                 )
+                                PageTextSelectionOverlay(
+                                    page = state.currentPage,
+                                    pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage),
+                                    pageTextLayout = state.pageText[state.currentPage]?.layout,
+                                    enabled = !state.writingMode && !isPresenting,
+                                    zoomScale = zoomScale,
+                                    selection = activeTextSelection,
+                                    onSelectionChanged = { activeTextSelection = it }
+                                )
                             }
                         }
                     }
@@ -1140,6 +1192,54 @@ fun ReaderScreen(
                         }
                     }
             )
+        }
+
+        // Floating on-page text selection tools bar (unscaled by zoom).
+        val selectionForBar = activeTextSelection
+        if (selectionForBar != null && !state.writingMode && !isPresenting) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (state.isControlsVisible) 96.dp else 28.dp)
+            ) {
+                TextHighlightSelectionBar(
+                    isVisible = true,
+                    selectedText = selectionForBar.text,
+                    bookTitle = state.book?.title ?: "Documento",
+                    bookAuthor = state.book?.author ?: "Autor desconocido",
+                    page = selectionForBar.page,
+                    onHighlightColor = { colorHex ->
+                        viewModel.addQuote(selectionForBar.text, "", colorHex, page = selectionForBar.page)
+                        activeTextSelection = null
+                    },
+                    onAddNote = {
+                        showSelectionNoteDialog = true
+                    },
+                    onPlayTts = { text ->
+                        viewModel.startTts(text)
+                    },
+                    onCreateQuoteCard = {
+                        showSelectionQuoteCardDialog = true
+                    },
+                    onShowDictionary = { text ->
+                        selectionDictTerm = text
+                        selectionDictInitialTab = 0
+                        showSelectionDictDialog = true
+                    },
+                    onTranslate = { text ->
+                        selectionDictTerm = text
+                        selectionDictInitialTab = 1
+                        showSelectionDictDialog = true
+                    },
+                    onAskAssistant = { text ->
+                        assistantSelectionPage = selectionForBar.page
+                        assistantSelection = text.take(4_000)
+                        activeTextSelection = null
+                        showAssistant = true
+                    },
+                    onDismiss = { activeTextSelection = null }
+                )
+            }
         }
 
         // Top Bar Overlay
@@ -1677,6 +1777,40 @@ fun ReaderScreen(
                 showAssistant = true
             },
             onDismiss = { showTextSelectorSheet = false }
+        )
+    }
+
+    if (showSelectionNoteDialog && activeTextSelection != null) {
+        val sel = activeTextSelection!!
+        AddQuoteDialog(
+            initialText = sel.text,
+            page = sel.page,
+            onDismiss = { showSelectionNoteDialog = false },
+            onSaveQuote = { text, note, colorHex ->
+                viewModel.addQuote(text, note, colorHex, page = sel.page)
+                showSelectionNoteDialog = false
+                activeTextSelection = null
+            }
+        )
+    }
+
+    if (showSelectionQuoteCardDialog && activeTextSelection != null) {
+        val sel = activeTextSelection!!
+        QuoteCardDialog(
+            quoteText = sel.text,
+            bookTitle = state.book?.title ?: "Documento",
+            bookAuthor = state.book?.author ?: "Autor desconocido",
+            page = sel.page,
+            onDismiss = { showSelectionQuoteCardDialog = false }
+        )
+    }
+
+    if (showSelectionDictDialog) {
+        DictionaryTranslationDialog(
+            term = selectionDictTerm,
+            initialTab = selectionDictInitialTab,
+            onPlayTts = { text -> viewModel.startTts(text) },
+            onDismiss = { showSelectionDictDialog = false }
         )
     }
 

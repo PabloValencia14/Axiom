@@ -43,23 +43,8 @@ fun ReadingStatsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (isPhone) 16.dp else 24.dp, vertical = 24.dp)
+            .padding(horizontal = if (isPhone) 16.dp else 24.dp, vertical = 16.dp)
     ) {
-        // Top Heading
-        Text(
-            text = "Tu lectura, en perspectiva",
-            style = if (isPhone) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "Constancia, tiempo y libros que has terminado.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
         // 1. Streak Hero Card
         StreakHeroCard(
             streak = stats.currentStreakDays,

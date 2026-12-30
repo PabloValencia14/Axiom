@@ -468,21 +468,8 @@ fun DriveSyncScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 24.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Screen Header
-        Text(
-            text = "Sincronización con Google Drive",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Sincroniza tus libros, página de lectura, citas y reseñas entre todos tus dispositivos.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
-        )
-
         // Status / Feedback Banner
         syncMessage?.let {
             Surface(

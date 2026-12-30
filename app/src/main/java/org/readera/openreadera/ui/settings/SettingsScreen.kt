@@ -661,8 +661,6 @@ private fun AboutOpenReadEraDialog(
                                 text = "Axiom para Android — v$versionName ($versionCode)",
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("Lector de libros y documentos libre y de código abierto.")
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("Desarrollado con Jetpack Compose Material 3, AndroidX Lifecycle, Kotlin Coroutines, Room Database, Coil, ML Kit OCR / Document Scanner, PDFBox Android y libmobi JNI.")
                         }

@@ -244,10 +244,12 @@ private fun Header(state: AiAssistantState, controller: AiAssistantController, t
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (controller.isLibrary) "Asistente de lectura" else "Página ${currentPage + 1} de $pageCount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            if (!controller.isLibrary) {
+                Text(
+                    "Página ${currentPage + 1} de $pageCount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         ChatHistory(controller, onOpenChat)
         if (state.messages.isNotEmpty()) {

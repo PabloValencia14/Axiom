@@ -22,10 +22,10 @@ internal data class ZoomTileSpec(
 
 /** Pure coordinate math for viewport-sized zoom tiles and focal-point pinch panning. */
 internal object ZoomTileGeometry {
-    const val MIN_TILE_ZOOM = 1.15f
+    const val MIN_TILE_ZOOM = 1.10f
     const val MAX_ZOOM = 8.0f
-    private const val OVERSCAN_FRACTION = 0.12f
-    private const val MAX_TILE_PIXELS = 4_000_000L
+    private const val OVERSCAN_FRACTION = 0.14f
+    private const val MAX_TILE_PIXELS = 8_000_000L
 
     fun computeTileSpec(
         viewportWidth: Int,
@@ -80,7 +80,7 @@ internal object ZoomTileGeometry {
     /** True when an existing tile already covers [spec.visibleRegion] at comparable sharpness. */
     fun tileCovers(tile: ZoomTile, page: Int, zoomScale: Float, spec: ZoomTileSpec): Boolean {
         if (tile.page != page || tile.bitmap.isRecycled) return false
-        if (zoomScale > tile.scale * 1.18f || zoomScale < tile.scale * 0.72f) return false
+        if (zoomScale > tile.scale * 1.10f || zoomScale < tile.scale * 0.72f) return false
         val r = tile.region
         val v = spec.visibleRegion
         val eps = 0.002f

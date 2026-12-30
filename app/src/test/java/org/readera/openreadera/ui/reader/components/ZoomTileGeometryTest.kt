@@ -13,7 +13,7 @@ class ZoomTileGeometryTest {
     @Test
     fun returnsNullBelowTileZoomThreshold() {
         assertNull(ZoomTileGeometry.computeTileSpec(1080, 1920, 0.7f, 1.0f, 0f, 0f))
-        assertNull(ZoomTileGeometry.computeTileSpec(1080, 1920, 0.7f, 1.14f, 0f, 0f))
+        assertNull(ZoomTileGeometry.computeTileSpec(1080, 1920, 0.7f, 1.09f, 0f, 0f))
         assertNull(ZoomTileGeometry.computeTileSpec(0, 1920, 0.7f, 2.0f, 0f, 0f))
     }
 
@@ -30,7 +30,7 @@ class ZoomTileGeometryTest {
 
         val spec8x = ZoomTileGeometry.computeTileSpec(1080, 2400, 0.707f, 8.0f, 0f, 0f)!!
         val pixels = spec8x.bitmapWidth.toLong() * spec8x.bitmapHeight
-        assertTrue("8x zoom tile must stay bounded in memory, was $pixels px", pixels <= 4_100_000L)
+        assertTrue("8x zoom tile must stay bounded in memory, was $pixels px", pixels <= 8_200_000L)
         assertTrue(spec8x.renderRegion.width() < 0.25f)
     }
 

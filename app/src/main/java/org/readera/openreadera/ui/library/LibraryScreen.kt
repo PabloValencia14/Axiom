@@ -107,8 +107,22 @@ fun LibraryScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val expandedNavigation = LocalConfiguration.current.screenWidthDp >= 840
     var showMoreHub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = showMoreHub && drawerState.isClosed) { showMoreHub = false }
     val destination = if (showMoreHub) LibraryDestination.MORE else libraryDestination(state.currentSection)
+    val inMoreSubpage = destination == LibraryDestination.MORE && !showMoreHub
+    val hasDrilldown = state.selectedCollection != null ||
+        state.selectedAuthor != null ||
+        state.selectedSeries != null ||
+        state.selectedFormat != null ||
+        state.selectedFolder != null
+    val leaveMoreHub = {
+        showMoreHub = false
+        if (libraryDestination(state.currentSection) == LibraryDestination.MORE) {
+            viewModel.setSection(LibrarySection.READING_NOW)
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = showMoreHub && drawerState.isClosed) { leaveMoreHub() }
+    androidx.activity.compose.BackHandler(enabled = inMoreSubpage && drawerState.isClosed) { showMoreHub = true }
+    androidx.activity.compose.BackHandler(enabled = !showMoreHub && !inMoreSubpage && hasDrilldown && drawerState.isClosed) { viewModel.clearDrilldown() }
     var showContentSearch by remember { mutableStateOf(false) }
     val selectDestination: (LibraryDestination) -> Unit = { target ->
         if (target == LibraryDestination.MORE) {
@@ -549,6 +563,10 @@ fun LibraryScreen(
                                     Text("Carpetas", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(state.selectedFolder?.folderName ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 }
+                            } else if (inMoreSubpage) {
+                                Text(state.currentSection.title,
+                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } else {
                                 Text(if (destination == LibraryDestination.NOTES) "Citas y notas" else destination.label,
                                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
@@ -556,11 +574,15 @@ fun LibraryScreen(
                             }
                         },
                         navigationIcon = {
-                            if (showMoreHub) {
-                                IconButton(onClick = { showMoreHub = false }) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás")
+                            if (inMoreSubpage) {
+                                IconButton(onClick = { showMoreHub = true }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver a Más")
                                 }
-                            } else if (state.selectedCollection != null || state.selectedAuthor != null || state.selectedSeries != null || state.selectedFormat != null || state.selectedFolder != null) {
+                            } else if (showMoreHub) {
+                                IconButton(onClick = leaveMoreHub) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                                }
+                            } else if (hasDrilldown) {
                                 IconButton(onClick = { viewModel.clearDrilldown() }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                                 }
@@ -2474,13 +2496,6 @@ private fun DownloadsPermissionView(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(64.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Explora las descargas locales o busca y descarga libros directamente desde Z-Library.",
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
-            )
             Spacer(modifier = Modifier.height(24.dp))
             if (isPhone) {
                 Column(
@@ -3004,27 +3019,27 @@ private fun MoreHubScreen(
         ) {
             item {
                 AxiomPreferenceGroup("Lectura") {
-                    MoreEntry("Diario de lectura", "Reseñas y valoraciones", Icons.Default.MenuBook) {
+                    MoreEntry("Diario de lectura", Icons.Default.MenuBook) {
                         onOpenSection(LibrarySection.JOURNAL)
                     }
-                    MoreEntry("Estadísticas", "Tiempo, páginas y rachas", Icons.Default.BarChart) {
+                    MoreEntry("Estadísticas", Icons.Default.BarChart) {
                         onOpenSection(LibrarySection.READING_STATS)
                     }
                 }
             }
             item {
                 AxiomPreferenceGroup("Biblioteca") {
-                    MoreEntry("Google Drive", "Copia y sincronización de la biblioteca", Icons.Default.CloudSync) {
+                    MoreEntry("Google Drive", Icons.Default.CloudSync) {
                         onOpenSection(LibrarySection.DRIVE_SYNC)
                     }
-                    MoreEntry("Papelera", "Documentos eliminados", Icons.Default.DeleteOutline) {
+                    MoreEntry("Papelera", Icons.Default.DeleteOutline) {
                         onOpenSection(LibrarySection.TRASH)
                     }
                 }
             }
             item {
                 AxiomPreferenceGroup("Aplicación") {
-                    MoreEntry("Ajustes", "Apariencia, lectura e integraciones", Icons.Default.Settings, onOpenSettings)
+                    MoreEntry("Ajustes", Icons.Default.Settings, onOpenSettings)
                 }
             }
         }
@@ -3033,14 +3048,13 @@ private fun MoreHubScreen(
 
 @Composable
 private fun MoreEntry(
-    title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
     ListItem(
         modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-        supportingContent = { Text(description) },
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
     )

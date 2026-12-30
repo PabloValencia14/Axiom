@@ -214,13 +214,6 @@ private fun CatalogsListView(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Añade tus bibliotecas personales (Calibre, Standard Ebooks, Project Gutenberg) para explorar y descargar libros directamente mediante conexiones seguras HTTPS.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = onAddCatalogClick,
