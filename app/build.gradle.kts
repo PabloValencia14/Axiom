@@ -70,7 +70,7 @@ ksp {
 }
 
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-// Releases build one APK per architecture; local builds keep a single app-debug.apk.
+// Releases build one APK per architecture plus a universal APK; local builds keep a single app-debug.apk.
 val splitApks = providers.gradleProperty("axiomSplitApks").orNull == "true"
 
 android {
@@ -104,7 +104,7 @@ android {
         isEnable = splitApks
         reset()
         include(*supportedAbis.toTypedArray())
-        isUniversalApk = false
+        isUniversalApk = true
     }
 
 
