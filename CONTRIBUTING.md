@@ -1,16 +1,41 @@
 # Contribuir a Axiom
 
-Gracias por contribuir. Este proyecto se distribuye bajo GNU AGPL v3 o posterior; los cambios deben mantener los avisos de copyright/licencia de terceros y no retirar atribuciones.
+¡Gracias por tu interés en mejorar Axiom! Este proyecto se distribuye bajo **GNU AGPL v3.0 o posterior** (`AGPL-3.0-or-later`). Al enviar una contribución, aceptas que se publique bajo esa misma licencia y te comprometes a mantener los avisos de copyright, licencias de terceros y atribuciones existentes.
 
-## Ramas y cambios
+Revisa también el [Código de conducta](CODE_OF_CONDUCT.md) y la [Política de seguridad](SECURITY.md).
 
-- Crea una rama descriptiva desde la rama principal actual: `feat/...`, `fix/...`, `docs/...` o `test/...`.
-- Mantén cada PR centrada en un cambio y evita mezclar formato masivo con cambios funcionales.
-- No incluyas `local.properties`, claves, tokens, configuraciones privadas de Google, datos de biblioteca, libros, volcados, capturas, APKs ni artefactos generados.
+## Alcance y enfoque
 
-## Comprobaciones
+Para aprovechar mejor el tiempo de revisión:
 
-Antes de abrir el PR, ejecuta lo que corresponda al cambio:
+- **Recomendado:** correcciones de errores acotadas y reproducibles, mejoras de estabilidad/rendimiento, pruebas automatizadas, accesibilidad y documentación precisa.
+- **Discute antes de programar:** nuevas funciones grandes, cambios de arquitectura, migraciones de base de datos, nuevos motores de lectura o integraciones con servicios externos. Abre primero una [solicitud de función](.github/ISSUE_TEMPLATE/feature_request.md) para acordar el diseño y el alcance.
+- **Cambios pequeños y enfocados:** una PR debe resolver un único problema. Evita mezclar reformateos masivos o refactorizaciones ajenas con cambios funcionales.
+
+## Ramas y commits
+
+1. Crea una rama descriptiva desde `main`:
+   - `feat/<descripcion-corta>`
+   - `fix/<descripcion-corta>`
+   - `docs/<descripcion-corta>`
+   - `refactor/<descripcion-corta>`
+   - `test/<descripcion-corta>`
+2. Usa mensajes de commit claros e imperativos (se recomienda estilo *Conventional Commits*, p. ej. `fix(reader): preserve zoom anchor on double page`).
+3. **Nunca** incluyas `local.properties`, claves, tokens, `google-services.json`, datos personales, libros, bases de datos, capturas privadas, APKs ni artefactos de compilación.
+4. No publiques tags de versión (`v*`) desde una PR.
+
+## Requisitos y comprobaciones antes de abrir una PR
+
+Requisitos de compilación local:
+
+- **JDK 25** (CI usa Temurin 25).
+- **Android SDK** Platform `37.0` y Build Tools `36.0.0`.
+- **Android NDK** `27.0.12077973` y **CMake** `3.22.1`.
+- **Gradle Wrapper** incluido (`9.7.1`); no hace falta Gradle global.
+
+Configura la ruta del SDK en `local.properties` (ignorado por Git) o desde Android Studio SDK Manager.
+
+Ejecuta lo que corresponda a tu cambio desde la raíz del repositorio:
 
 ```bash
 ./gradlew testDebugUnitTest
@@ -18,19 +43,40 @@ Antes de abrir el PR, ejecuta lo que corresponda al cambio:
 ./gradlew assembleDebugAndroidTest
 ```
 
-Para ejecutar pruebas instrumentadas, selecciona y autoriza explícitamente el número de serie (`SERIAL`) del emulador o dispositivo que quieras usar. No enumeres dispositivos ni uses tareas Gradle `connected...` o `install...`, que podrían dirigirse a un dispositivo distinto. Después de compilar los APKs con los comandos anteriores, instálalos y ejecuta las pruebas con:
+En Windows usa `gradlew.bat`.
+
+### Pruebas instrumentadas en dispositivo o emulador
+
+Selecciona y autoriza explícitamente el número de serie (`SERIAL`) del dispositivo que quieras usar. **No** enumeres dispositivos ajenos ni uses tareas Gradle `connected...` o `install...`, ya que podrían dirigirse a un dispositivo distinto:
 
 ```bash
 adb -s SERIAL install app/build/outputs/apk/debug/app-debug.apk
 adb -s SERIAL install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s SERIAL shell am instrument -w org.readera.openreadera.test/androidx.test.runner.AndroidJUnitRunner
 ```
-Incluye el resultado de las comprobaciones y explica cualquier prueba omitida. Cambios de persistencia deben conservar/actualizar los esquemas de Room y sus pruebas; cambios nativos requieren revisar NDK/CMake y cobertura de conversión.
 
-## Pull requests
+Requisitos específicos por área:
 
-Abre un PR hacia la rama principal. Describe motivo, alcance, comportamiento observable, pruebas y riesgos; enlaza la incidencia relacionada. Para cambios de UI añade capturas solo si son sintéticas y no contienen documentos, cuentas ni datos personales. Espera revisión y CI verde antes de integrar. No publiques tags de versión desde un PR.
+- **Persistencia / Room:** conserva o actualiza los esquemas en `app/schemas/` y añade pruebas de migración sin pérdida de datos.
+- **Código nativo (C++/JNI/`libmobi`):** revisa compatibilidad con NDK `27.0.12077973` / CMake `3.22.1` y pruebas de conversión.
+- **Interfaz (Compose):** adjunta capturas sintéticas de antes y después (sin libros privados, cuentas ni barra de notificaciones con datos personales).
+- **Licencias:** no elimines ni modifiques avisos de `libmobi`, `miniz` ni la insignia de atribución de Google Translate.
+
+## Uso de herramientas de IA
+
+Se permite utilizar asistentes de IA como apoyo, pero la persona que abre la PR es **totalmente responsable** del código enviado:
+
+- Indica brevemente en la descripción de la PR si has usado asistencia de IA.
+- Revisa, comprende y prueba manualmente cada línea generada antes de enviarla.
+- No envíes PRs masivas ni sin verificar.
+
+## Proceso de Pull Request
+
+1. Completa la plantilla de PR explicando **qué** cambia, **por qué**, **cómo se probó** y los **riesgos o límites conocidos**.
+2. Enlaza la incidencia relacionada (`Closes #123` cuando proceda).
+3. Incluye la salida resumida de las comprobaciones ejecutadas y explica cualquier prueba omitida.
+4. Espera a que **CI esté en verde** y a la revisión del mantenedor antes de integrar.
 
 ## Informes de seguridad y privacidad
 
-No publiques vulnerabilidades, claves, libros, capturas con información personal ni bases de datos en incidencias o PR públicos. Para vulnerabilidades usa la función **Report a vulnerability** de GitHub Security Advisories del repositorio (reporte privado); si no está habilitada, contacta al mantenedor mediante el correo de seguridad indicado en el perfil del repositorio, sin adjuntar datos de usuarios. Nunca solicites ni compartas credenciales en una incidencia.
+No publiques vulnerabilidades, credenciales, libros, capturas privadas ni bases de datos en incidencias o PRs públicas. Sigue los pasos de reporte privado en [SECURITY.md](SECURITY.md).

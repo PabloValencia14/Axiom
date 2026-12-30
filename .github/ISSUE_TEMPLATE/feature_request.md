@@ -1,15 +1,21 @@
 ---
 name: Solicitud de función
-about: Describe una mejora y el problema que resuelve
+about: Propón una mejora o cambio de arquitectura antes de abrir una PR grande
 labels: enhancement
 ---
 
-## Necesidad
+## Necesidad o problema
+
+<!-- ¿Qué problema real resuelve esta propuesta? -->
 
 ## Comportamiento propuesto
 
+<!-- Describe la solución de forma concreta. -->
+
 ## Alternativas consideradas
 
-## Privacidad o compatibilidad
+## Impacto en privacidad, compatibilidad o rendimiento
 
-No incluyas datos personales ni documentos de tu biblioteca.
+<!-- Indica si requiere permisos nuevos, red, cambios de esquema Room o dependencias nuevas. -->
+
+> No incluyas datos personales ni documentos privados de tu biblioteca.

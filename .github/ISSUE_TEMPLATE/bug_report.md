@@ -6,14 +6,26 @@ labels: bug
 
 ## Qué ocurrió
 
+<!-- Descripción clara y concisa del error. -->
+
 ## Pasos para reproducirlo
+
+1.
+2.
+3.
 
 ## Resultado esperado
 
-## Dispositivo y versión de Android
+## Entorno
 
-## Versión de Axiom / commit
+- Dispositivo: <!-- p. ej. Xiaomi Pad 7 / Pixel 8 -->
+- Versión de Android:
+- Versión de Axiom / commit:
+- Formato del documento (si aplica): <!-- PDF, EPUB, CBZ, MOBI... -->
 
 ## Registros relevantes (redactados)
 
-No adjuntes libros, bases de datos, claves, tokens, datos personales ni capturas privadas. Elimina identificadores y contenido sensible antes de compartir registros.
+<!-- Pega aquí solo las líneas necesarias del logcat o stack trace, eliminando rutas personales, tokens o nombres de libros privados. -->
+
+> [!CAUTION]
+> No adjuntes libros, bases de datos, claves, tokens, datos personales ni capturas privadas.
