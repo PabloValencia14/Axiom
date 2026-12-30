@@ -5,12 +5,23 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +55,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.graphics.Color
@@ -194,34 +204,30 @@ fun AiAssistantSheet(
                     Composer(state, controller, onOpenChat, sourcePath.endsWith(".pdf", true), currentPage, selectedText, selectedPage, onSelectedTextUsed, draft, { draft = it }, ::clearDraft)
                 }
                 }
-                if (!controller.isLibrary) {
-                    Icon(
-                        Icons.Default.OpenInFull,
-                        contentDescription = if (expanded) "Restaurar chat" else "Redimensionar o ampliar chat",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.BottomEnd).size(48.dp)
-                            .clickable { expanded = !expanded }
-                            .pointerInput(maxW, maxH, expanded) {
-                                if (expanded) return@pointerInput
-                                detectDragGestures(
-                                    onDragEnd = {
-                                        prefs.edit().putFloat("panel_width", panelWidth).putFloat("panel_height", panelHeight).apply()
-                                    }
-                                ) { change, delta ->
-                                    change.consume()
-                                    val oldW = panelWidth.coerceAtMost(maxW)
-                                    val oldH = panelHeight.coerceAtMost(maxH)
-                                    val anchorX = (left ?: maxW - oldW).coerceIn(0f, maxW - oldW)
-                                    val anchorY = (top ?: (maxH - oldH) / 2).coerceIn(0f, maxH - oldH)
-                                    panelWidth = (oldW + delta.x / density).coerceIn(minOf(340f, maxW), maxW)
-                                    panelHeight = (oldH + delta.y / density).coerceIn(minOf(360f, maxH), maxH)
-                                    left = anchorX.coerceAtMost(maxW - panelWidth)
-                                    top = anchorY.coerceAtMost(maxH - panelHeight)
-                                }
-                            }.padding(9.dp)
-                    )
-                }
             }
+        }
+        if (!controller.isLibrary) {
+            CornerResizeHandle(
+                panelX = x,
+                panelY = y,
+                panelWidth = width.value,
+                panelHeight = height.value,
+                expanded = expanded,
+                onToggleExpand = { expanded = !expanded },
+                onResize = { dx, dy ->
+                    val oldW = panelWidth.coerceAtMost(maxW)
+                    val oldH = panelHeight.coerceAtMost(maxH)
+                    val anchorX = (left ?: maxW - oldW).coerceIn(0f, maxW - oldW)
+                    val anchorY = (top ?: (maxH - oldH) / 2).coerceIn(0f, maxH - oldH)
+                    panelWidth = (oldW + dx / density).coerceIn(minOf(340f, maxW), maxW)
+                    panelHeight = (oldH + dy / density).coerceIn(minOf(360f, maxH), maxH)
+                    left = anchorX.coerceAtMost(maxW - panelWidth)
+                    top = anchorY.coerceAtMost(maxH - panelHeight)
+                },
+                onResizeEnd = {
+                    prefs.edit().putFloat("panel_width", panelWidth).putFloat("panel_height", panelHeight).apply()
+                }
+            )
         }
     }
 
@@ -580,4 +586,113 @@ private fun ProposalReview(edit: org.readera.openreadera.data.ai.PdfProposal, pa
             }) { Text(if (busy) "Guardando…" else "Crear copia") }
         }
     )
+}
+
+@Composable
+private fun CornerResizeHandle(
+    panelX: Float,
+    panelY: Float,
+    panelWidth: Float,
+    panelHeight: Float,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onResize: (dx: Float, dy: Float) -> Unit,
+    onResizeEnd: () -> Unit
+) {
+    val cornerRadius = 32.dp
+    val hitSize = 56.dp
+    val outerOverhang = 10.dp
+    val arcGap = 4.dp
+
+    var isHovered by remember { mutableStateOf(false) }
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    val active = isHovered || isPressed || isDragging
+
+    val alpha by animateFloatAsState(
+        targetValue = when {
+            isPressed || isDragging -> 1f
+            isHovered -> 0.85f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = if (active) 120 else 220),
+        label = "resize_arc_alpha"
+    )
+    val strokeWidth by animateDpAsState(
+        targetValue = if (isPressed || isDragging) 5.dp else 4.dp,
+        animationSpec = tween(durationMillis = 120),
+        label = "resize_arc_stroke"
+    )
+    val arcColor by animateColorAsState(
+        targetValue = if (isPressed || isDragging) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 140),
+        label = "resize_arc_color"
+    )
+
+    val latestOnResize by androidx.compose.runtime.rememberUpdatedState(onResize)
+    val latestOnResizeEnd by androidx.compose.runtime.rememberUpdatedState(onResizeEnd)
+
+    val boxX = (panelX + panelWidth - hitSize.value + outerOverhang.value).dp
+    val boxY = (panelY + panelHeight - hitSize.value + outerOverhang.value).dp
+
+    Box(
+        modifier = Modifier
+            .offset(x = boxX, y = boxY)
+            .size(hitSize)
+            .semantics {
+                contentDescription = if (expanded) "Restaurar chat" else "Redimensionar o ampliar chat"
+            }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        when (event.type) {
+                            PointerEventType.Enter -> isHovered = true
+                            PointerEventType.Exit -> isHovered = false
+                            PointerEventType.Press -> isPressed = true
+                            PointerEventType.Release -> isPressed = false
+                        }
+                    }
+                }
+            }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleExpand
+            )
+            .pointerInput(expanded) {
+                if (expanded) return@pointerInput
+                detectDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = {
+                        isDragging = false
+                        latestOnResizeEnd()
+                    },
+                    onDragCancel = { isDragging = false }
+                ) { change, delta ->
+                    change.consume()
+                    latestOnResize(delta.x, delta.y)
+                }
+            }
+    ) {
+        if (alpha > 0.01f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val rCornerPx = cornerRadius.toPx()
+                val arcRadiusPx = rCornerPx + arcGap.toPx()
+                val outerCornerPx = (hitSize - outerOverhang).toPx()
+                val centerX = outerCornerPx - rCornerPx
+                val centerY = outerCornerPx - rCornerPx
+                drawArc(
+                    color = arcColor.copy(alpha = alpha),
+                    startAngle = 8f,
+                    sweepAngle = 74f,
+                    useCenter = false,
+                    topLeft = Offset(centerX - arcRadiusPx, centerY - arcRadiusPx),
+                    size = Size(arcRadiusPx * 2f, arcRadiusPx * 2f),
+                    style = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+    }
 }

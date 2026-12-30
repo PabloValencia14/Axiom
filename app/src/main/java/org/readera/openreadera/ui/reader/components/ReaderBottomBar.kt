@@ -6,11 +6,31 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
@@ -33,6 +53,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 import org.readera.openreadera.data.model.ReaderColorTheme
+import org.readera.openreadera.engine.OutlineItem
 import org.readera.openreadera.ui.theme.NightBackground
 import org.readera.openreadera.ui.theme.OledBackground
 import org.readera.openreadera.ui.theme.SepiaBackground
@@ -59,6 +80,9 @@ fun ReaderBottomBar(
     isOled: Boolean = false,
     readingAnchorPage: Int? = null,
     onReturnToAnchor: (() -> Unit)? = null,
+    chapters: List<OutlineItem> = emptyList(),
+    bookmarkPages: List<Int> = emptyList(),
+    notePages: List<Int> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     var pageInput by remember { mutableStateOf<String?>(null) }
@@ -179,6 +203,17 @@ fun ReaderBottomBar(
                     }
                 }
 
+                val barSurfaceColor = if (isOled) Color(0xFF000000) else MaterialTheme.colorScheme.surfaceContainerLow
+                val resolvedChapters = remember(chapters, totalPages) {
+                    flattenOutlineForScrubber(chapters, totalPages)
+                }
+                val resolvedBookmarks = remember(bookmarkPages, totalPages) {
+                    bookmarkPages.filter { it in 0 until totalPages }.distinct().sorted()
+                }
+                val resolvedNotes = remember(notePages, totalPages) {
+                    notePages.filter { it in 0 until totalPages }.distinct().sorted()
+                }
+
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -186,6 +221,9 @@ fun ReaderBottomBar(
                     val displayPage = if (isDragging) dragValue.roundToInt() else currentPage
                     val percent = if (totalPages > 0) ((displayPage + 1).toFloat() / totalPages * 100).toInt() else 0
                     val timeText = if (estimatedMinutesRemaining > 0) " • ~${formatReadingDuration(estimatedMinutesRemaining)} restantes" else ""
+                    val currentChapter = remember(resolvedChapters, displayPage) {
+                        resolvedChapters.lastOrNull { it.page <= displayPage }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -230,8 +268,15 @@ fun ReaderBottomBar(
                         }
                     }
 
-                    Slider(
+                    ExpressiveChapterScrubber(
                         value = if (isDragging) dragValue else currentPage.toFloat(),
+                        totalPages = totalPages,
+                        isDragging = isDragging,
+                        chapters = resolvedChapters,
+                        bookmarkPages = resolvedBookmarks,
+                        notePages = resolvedNotes,
+                        currentChapterTitle = currentChapter?.title,
+                        surfaceColor = barSurfaceColor,
                         onValueChange = {
                             isDragging = true
                             dragValue = it
@@ -244,10 +289,26 @@ fun ReaderBottomBar(
                                 onPageChange(finalPage)
                             }
                         },
-                        valueRange = 0f..maxOf(1, totalPages - 1).toFloat(),
-                        steps = 0,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (resolvedChapters.isNotEmpty() || resolvedBookmarks.isNotEmpty() || resolvedNotes.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (resolvedChapters.isNotEmpty()) {
+                                ScrubberLegendItem(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), isTick = true, label = "Capítulos")
+                            }
+                            if (resolvedBookmarks.isNotEmpty()) {
+                                ScrubberLegendItem(color = Color(0xFFFBBF24), isTick = false, label = "Marcador")
+                            }
+                            if (resolvedNotes.isNotEmpty()) {
+                                ScrubberLegendItem(color = Color(0xFF38BDF8), isTick = false, label = "Nota")
+                            }
+                        }
+                    }
                 }
 
                 IconButton(onClick = onNextPage, enabled = currentPage < totalPages - 1) {
@@ -409,6 +470,279 @@ internal fun ReaderThemeChoices(currentTheme: ReaderColorTheme, onThemeChange: (
                                 Color.Black else Color.White)
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun flattenOutlineForScrubber(items: List<OutlineItem>, totalPages: Int): List<OutlineItem> {
+    if (items.isEmpty() || totalPages <= 1) return emptyList()
+    val source = if (items.size <= 2 && items.any { it.children.isNotEmpty() }) {
+        items.flatMap { listOf(it) + it.children }
+    } else {
+        items
+    }
+    return source
+        .filter { it.page in 0 until totalPages }
+        .sortedBy { it.page }
+        .distinctBy { it.page }
+}
+
+@Composable
+private fun ScrubberLegendItem(color: Color, isTick: Boolean, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (isTick) {
+            Box(
+                modifier = Modifier
+                    .size(width = 2.dp, height = 9.dp)
+                    .background(color, CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(color, CircleShape)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ExpressiveChapterScrubber(
+    value: Float,
+    totalPages: Int,
+    isDragging: Boolean,
+    chapters: List<OutlineItem>,
+    bookmarkPages: List<Int>,
+    notePages: List<Int>,
+    currentChapterTitle: String?,
+    surfaceColor: Color,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val maxPage = maxOf(1, totalPages - 1)
+    val fraction = (value / maxPage.toFloat()).coerceIn(0f, 1f)
+    val displayPage = value.roundToInt().coerceIn(0, maxOf(0, totalPages - 1))
+    val percent = if (totalPages > 0) ((displayPage + 1).toFloat() / totalPages * 100).toInt() else 0
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val bookmarkColor = Color(0xFFFBBF24)
+    val noteColor = Color(0xFF38BDF8)
+    val thumbColor = if (isDragging) MaterialTheme.colorScheme.onSurface else primaryColor
+    val endDotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+
+    val thumbWidth by animateDpAsState(
+        targetValue = if (isDragging) 4.dp else 5.dp,
+        animationSpec = tween(120),
+        label = "scrubber_thumb_width"
+    )
+    val thumbHeight by animateDpAsState(
+        targetValue = if (isDragging) 28.dp else 24.dp,
+        animationSpec = tween(120),
+        label = "scrubber_thumb_height"
+    )
+
+    val haptic = LocalHapticFeedback.current
+    val chapterPages = remember(chapters) { chapters.map { it.page }.toSet() }
+    var lastHapticChapter by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(isDragging, displayPage) {
+        if (isDragging && displayPage in chapterPages && displayPage != lastHapticChapter) {
+            lastHapticChapter = displayPage
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else if (!isDragging) {
+            lastHapticChapter = -1
+        }
+    }
+
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(34.dp)
+            .semantics {
+                contentDescription = "Progreso de lectura: página ${displayPage + 1} de $totalPages"
+                stateDescription = "$percent%"
+            }
+            .pointerInput(maxPage, totalPages) {
+                if (totalPages <= 1) return@pointerInput
+                detectTapGestures { offset ->
+                    val target = (offset.x / size.width.toFloat()).coerceIn(0f, 1f) * maxPage
+                    latestOnValueChange(target)
+                    latestOnValueChangeFinished()
+                }
+            }
+            .pointerInput(maxPage, totalPages) {
+                if (totalPages <= 1) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val target = (offset.x / size.width.toFloat()).coerceIn(0f, 1f) * maxPage
+                        latestOnValueChange(target)
+                    },
+                    onDragEnd = { latestOnValueChangeFinished() },
+                    onDragCancel = { latestOnValueChangeFinished() }
+                ) { change, _ ->
+                    change.consume()
+                    val target = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f) * maxPage
+                    latestOnValueChange(target)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val widthPx = with(density) { maxWidth.toPx() }
+        val thumbX = widthPx * fraction
+
+        // Floating preview bubble shown while dragging (Style 1)
+        AnimatedVisibility(
+            visible = isDragging && totalPages > 1,
+            enter = fadeIn(tween(100)) + scaleIn(tween(120), initialScale = 0.85f),
+            exit = fadeOut(tween(140)) + scaleOut(tween(120), targetScale = 0.9f),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset {
+                    val approxBubbleHalfPx = with(density) { 82.dp.roundToPx() }
+                    val minX = 0
+                    val maxX = maxOf(0, widthPx.roundToInt() - approxBubbleHalfPx * 2)
+                    val bubbleX = (thumbX.roundToInt() - approxBubbleHalfPx).coerceIn(minX, maxX)
+                    IntOffset(bubbleX, with(density) { (-54).dp.roundToPx() })
+                }
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f)),
+                modifier = Modifier.widthIn(min = 112.dp, max = 210.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Pág. ${displayPage + 1} · $percent%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    if (!currentChapterTitle.isNullOrBlank()) {
+                        Text(
+                            text = currentChapterTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = primaryColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val trackHeightPx = 10.dp.toPx()
+            val trackCorner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
+            val centerY = size.height / 2f + 3.dp.toPx()
+            val trackTop = centerY - trackHeightPx / 2f
+            val gapPx = 5.dp.toPx()
+            val thumbWPx = thumbWidth.toPx()
+            val thumbHPx = thumbHeight.toPx()
+            val activeEnd = (size.width * fraction - thumbWPx / 2f - gapPx).coerceAtLeast(0f)
+            val inactiveStart = (size.width * fraction + thumbWPx / 2f + gapPx).coerceAtMost(size.width)
+
+            // Active track segment
+            if (activeEnd > 0f) {
+                drawRoundRect(
+                    color = primaryColor,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(activeEnd, trackHeightPx),
+                    cornerRadius = trackCorner
+                )
+            }
+
+            // Inactive track segment
+            if (inactiveStart < size.width) {
+                drawRoundRect(
+                    color = inactiveTrackColor,
+                    topLeft = Offset(inactiveStart, trackTop),
+                    size = Size(size.width - inactiveStart, trackHeightPx),
+                    cornerRadius = trackCorner
+                )
+                // Expressive end-stop dot
+                if (fraction < 0.98f) {
+                    drawCircle(
+                        color = endDotColor,
+                        radius = 2.dp.toPx(),
+                        center = Offset(size.width - 5.dp.toPx(), centerY)
+                    )
+                }
+            }
+
+            // Chapter ticks (Option 2)
+            val tickWidthPx = 2.dp.toPx()
+            val tickHeightPx = 16.dp.toPx()
+            chapters.forEach { chapter ->
+                val f = (chapter.page.toFloat() / maxPage.toFloat()).coerceIn(0f, 1f)
+                val x = size.width * f
+                if (kotlin.math.abs(x - size.width * fraction) > thumbWPx + gapPx) {
+                    drawRoundRect(
+                        color = tickColor,
+                        topLeft = Offset(x - tickWidthPx / 2f, centerY - tickHeightPx / 2f),
+                        size = Size(tickWidthPx, tickHeightPx),
+                        cornerRadius = CornerRadius(tickWidthPx / 2f, tickWidthPx / 2f)
+                    )
+                }
+            }
+
+            // Bookmark & Note marker dots above the track (Option 2)
+            val dotRadius = 3.dp.toPx()
+            val dotY = trackTop - 5.dp.toPx()
+            bookmarkPages.forEach { page ->
+                val x = (size.width * (page.toFloat() / maxPage.toFloat())).coerceIn(dotRadius, size.width - dotRadius)
+                drawCircle(color = surfaceColor, radius = dotRadius + 1.5.dp.toPx(), center = Offset(x, dotY))
+                drawCircle(color = bookmarkColor, radius = dotRadius, center = Offset(x, dotY))
+            }
+            notePages.forEach { page ->
+                val x = (size.width * (page.toFloat() / maxPage.toFloat())).coerceIn(dotRadius, size.width - dotRadius)
+                drawCircle(color = surfaceColor, radius = dotRadius + 1.5.dp.toPx(), center = Offset(x, dotY))
+                drawCircle(color = noteColor, radius = dotRadius, center = Offset(x, dotY))
+            }
+
+            // Expressive vertical pill thumb
+            val thumbCenterX = (size.width * fraction).coerceIn(thumbWPx / 2f, size.width - thumbWPx / 2f)
+            if (isDragging) {
+                drawRoundRect(
+                    color = primaryColor.copy(alpha = 0.22f),
+                    topLeft = Offset(thumbCenterX - thumbWPx / 2f - 4.dp.toPx(), centerY - thumbHPx / 2f - 3.dp.toPx()),
+                    size = Size(thumbWPx + 8.dp.toPx(), thumbHPx + 6.dp.toPx()),
+                    cornerRadius = CornerRadius(thumbWPx + 4.dp.toPx(), thumbWPx + 4.dp.toPx())
+                )
+            }
+            drawRoundRect(
+                color = thumbColor,
+                topLeft = Offset(thumbCenterX - thumbWPx / 2f, centerY - thumbHPx / 2f),
+                size = Size(thumbWPx, thumbHPx),
+                cornerRadius = CornerRadius(thumbWPx / 2f, thumbWPx / 2f)
+            )
+            if (isDragging) {
+                drawRoundRect(
+                    color = primaryColor,
+                    topLeft = Offset(thumbCenterX - thumbWPx / 2f, centerY - thumbHPx / 2f),
+                    size = Size(thumbWPx, thumbHPx),
+                    cornerRadius = CornerRadius(thumbWPx / 2f, thumbWPx / 2f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
             }
         }
     }

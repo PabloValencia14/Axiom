@@ -1347,6 +1347,9 @@ fun ReaderScreen(
                 onToggleMovementLock = { movementLocked = !movementLocked },
                 estimatedMinutesRemaining = state.estimatedMinutesRemaining,
                 readingAnchorPage = state.readingAnchorPage,
+                chapters = state.outline,
+                bookmarkPages = state.bookmarks.map { it.page },
+                notePages = state.quotes.map { it.page },
                 onReturnToAnchor = {
                     state.readingAnchorPage?.takeIf { !state.writingMode || !navigationIsStylus[0] }?.let {
                         viewModel.goToPage(it)
