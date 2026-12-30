@@ -30,10 +30,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -44,6 +47,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -75,10 +79,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import org.readera.openreadera.ui.reader.components.DictionaryTranslationDialog
+import org.readera.openreadera.ui.reader.components.ModularReaderCallbacks
+import org.readera.openreadera.ui.reader.components.ModularReaderOverlay
 import org.readera.openreadera.ui.reader.components.PageDrawingGeometry
 import org.readera.openreadera.ui.reader.components.PageTextSelection
+import org.readera.openreadera.ui.reader.components.PageTextSelectionMath
 import org.readera.openreadera.ui.reader.components.PageTextSelectionOverlay
 import org.readera.openreadera.ui.reader.components.QuoteCardDialog
+import org.readera.openreadera.ui.reader.components.ReaderModulesSheet
 import org.readera.openreadera.ui.reader.components.TextHighlightSelectionBar
 import org.readera.openreadera.ui.reader.components.ZoomTileGeometry
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -331,6 +339,7 @@ fun ReaderScreen(
     }
 
     var activeTextSelection by remember { mutableStateOf<PageTextSelection?>(null) }
+    var selectedHighlight by remember { mutableStateOf<org.readera.openreadera.data.model.DrawingStroke?>(null) }
     var showSelectionNoteDialog by remember { mutableStateOf(false) }
     var showSelectionQuoteCardDialog by remember { mutableStateOf(false) }
     var showSelectionDictDialog by remember { mutableStateOf(false) }
@@ -342,6 +351,8 @@ fun ReaderScreen(
             exitPresentation()
         } else if (activeTextSelection != null) {
             activeTextSelection = null
+        } else if (selectedHighlight != null) {
+            selectedHighlight = null
         } else if (state.isControlsVisible && !isWindowed) {
             viewModel.toggleControls()
         } else {
@@ -356,6 +367,8 @@ fun ReaderScreen(
     var showAddQuoteDialog by remember { mutableStateOf(false) }
     var quoteWithoutText by remember(state.book?.id, state.currentPage, showAddQuoteDialog) { mutableStateOf(false) }
     var showTextSelectorSheet by remember { mutableStateOf(false) }
+    var showModulesSheet by remember { mutableStateOf(false) }
+    val readerLayout by viewModel.readerLayout.collectAsState()
     var showReviewDialog by remember { mutableStateOf(false) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
@@ -375,6 +388,7 @@ fun ReaderScreen(
         panOffset = Offset.Zero
         pageDragOffset = 0f
         activeTextSelection = null
+        selectedHighlight = null
     }
     LaunchedEffect(zoomScale, panOffset, viewportSize, state.currentPage, state.settings.theme, state.currentPageBitmap) {
         viewModel.updateZoomViewport(
@@ -943,6 +957,26 @@ fun ReaderScreen(
                                                 colorFilter = pageColorFilter,
                                                 modifier = Modifier.fillMaxSize()
                                             )
+                                            val activeScrollTile = state.zoomTile?.takeIf {
+                                                it.page == pageIndex && !it.bitmap.isRecycled
+                                            }
+                                            if (activeScrollTile != null) {
+                                                val tileImg = remember(activeScrollTile.bitmap) { activeScrollTile.bitmap.asImageBitmap() }
+                                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val fit = PageDrawingGeometry.fitRect(size.width, size.height, pageRatio)
+                                                    val dstLeft = (fit.left + activeScrollTile.region.left * fit.width).roundToInt()
+                                                    val dstTop = (fit.top + activeScrollTile.region.top * fit.height).roundToInt()
+                                                    val dstW = (activeScrollTile.region.width() * fit.width).roundToInt().coerceAtLeast(1)
+                                                    val dstH = (activeScrollTile.region.height() * fit.height).roundToInt().coerceAtLeast(1)
+                                                    drawImage(
+                                                        image = tileImg,
+                                                        dstOffset = IntOffset(dstLeft, dstTop),
+                                                        dstSize = IntSize(dstW, dstH),
+                                                        filterQuality = FilterQuality.High,
+                                                        colorFilter = pageColorFilter
+                                                    )
+                                                }
+                                            }
                                             StylusInkingLayer(
                                                 modifier = Modifier.matchParentSize(),
                                                 page = pageIndex,
@@ -970,7 +1004,12 @@ fun ReaderScreen(
                                                 enabled = !state.writingMode && !isPresenting,
                                                 zoomScale = zoomScale,
                                                 selection = activeTextSelection,
-                                                onSelectionChanged = { activeTextSelection = it }
+                                                onSelectionChanged = {
+                                                    activeTextSelection = it
+                                                    if (it != null) selectedHighlight = null
+                                                },
+                                                highlights = viewModel.strokesForPage(pageIndex),
+                                                onHighlightTapped = { selectedHighlight = it }
                                             )
                                         } else {
                                             CircularProgressIndicator(
@@ -1027,7 +1066,12 @@ fun ReaderScreen(
                                         enabled = !state.writingMode && !isPresenting,
                                         zoomScale = zoomScale,
                                         selection = activeTextSelection,
-                                        onSelectionChanged = { activeTextSelection = it }
+                                        onSelectionChanged = {
+                                            activeTextSelection = it
+                                            if (it != null) selectedHighlight = null
+                                        },
+                                        highlights = viewModel.strokesForPage(state.currentPage),
+                                        onHighlightTapped = { selectedHighlight = it }
                                     )
                                 }
 
@@ -1082,7 +1126,12 @@ fun ReaderScreen(
                                             enabled = !state.writingMode && !isPresenting,
                                             zoomScale = zoomScale,
                                             selection = activeTextSelection,
-                                            onSelectionChanged = { activeTextSelection = it }
+                                            onSelectionChanged = {
+                                                activeTextSelection = it
+                                                if (it != null) selectedHighlight = null
+                                            },
+                                            highlights = viewModel.strokesForPage(state.currentPage + 1),
+                                            onHighlightTapped = { selectedHighlight = it }
                                         )
                                     }
                                 }
@@ -1149,7 +1198,12 @@ fun ReaderScreen(
                                     enabled = !state.writingMode && !isPresenting,
                                     zoomScale = zoomScale,
                                     selection = activeTextSelection,
-                                    onSelectionChanged = { activeTextSelection = it }
+                                    onSelectionChanged = {
+                                        activeTextSelection = it
+                                        if (it != null) selectedHighlight = null
+                                    },
+                                    highlights = viewModel.strokesForPage(state.currentPage),
+                                    onHighlightTapped = { selectedHighlight = it }
                                 )
                             }
                         }
@@ -1209,7 +1263,20 @@ fun ReaderScreen(
                     bookAuthor = state.book?.author ?: "Autor desconocido",
                     page = selectionForBar.page,
                     onHighlightColor = { colorHex ->
-                        viewModel.addQuote(selectionForBar.text, "", colorHex, page = selectionForBar.page)
+                        val layout = state.pageText[selectionForBar.page]?.layout
+                        val rects = if (layout != null) {
+                            PageTextSelectionMath.selectionLineRects(
+                                layout,
+                                selectionForBar.startWordIndex,
+                                selectionForBar.endWordIndex
+                            )
+                        } else emptyList()
+                        viewModel.addHighlightFromSelection(
+                            page = selectionForBar.page,
+                            text = selectionForBar.text,
+                            colorHex = colorHex,
+                            lineRects = rects
+                        )
                         activeTextSelection = null
                     },
                     onAddNote = {
@@ -1242,9 +1309,124 @@ fun ReaderScreen(
             }
         }
 
-        // Top Bar Overlay
+        val highlightToDelete = selectedHighlight
+        if (highlightToDelete != null && selectionForBar == null && !state.writingMode && !isPresenting) {
+            val dotColor = remember(highlightToDelete.colorHex) {
+                runCatching { Color(android.graphics.Color.parseColor(highlightToDelete.colorHex)) }
+                    .getOrDefault(Color(0xFFFEF08A))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (state.isControlsVisible) 96.dp else 28.dp)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteStroke(highlightToDelete)
+                                selectedHighlight = null
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Borrar subrayado",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        IconButton(
+                            onClick = { selectedHighlight = null },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Cerrar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Modular dockable reader bubbles (phone & tablet normal reading mode)
+        if (!isWindowed && !isPresenting) {
+            val isCurrentPageBookmarked = state.bookmarks.any { it.page == state.currentPage }
+            ModularReaderOverlay(
+                visible = state.isControlsVisible,
+                config = readerLayout,
+                title = state.book?.title ?: "Documento",
+                author = state.book?.author ?: "Autor desconocido",
+                currentPage = state.currentPage,
+                totalPages = state.totalPages,
+                isBookmarked = isCurrentPageBookmarked,
+                pageQuotesCount = state.quotes.count { it.page == state.currentPage },
+                currentTheme = effectiveTheme,
+                movementLocked = movementLocked,
+                isWritingMode = state.writingMode,
+                isOled = isOled,
+                isPdf = isPdf,
+                fontSize = state.settings.fontSizeSp,
+                zoomScale = zoomScale,
+                chapters = state.outline,
+                bookmarkPages = state.bookmarks.map { it.page },
+                notePages = state.quotes.map { it.page },
+                callbacks = ModularReaderCallbacks(
+                    onBack = {
+                        viewModel.saveProgressNow()
+                        onBack()
+                    },
+                    onOpenAssistant = { showAssistant = true },
+                    onOpenSearch = { showSearchSheet = true },
+                    onOpenSettings = { showSettingsSheet = true },
+                    onToggleBookmark = { viewModel.toggleBookmark() },
+                    onOpenToc = { showTocSheet = true },
+                    onOpenModulesSheet = { showModulesSheet = true },
+                    onOpenMore = { showSettingsSheet = true },
+                    onPageChange = { if (!state.writingMode || !navigationIsStylus[0]) viewModel.goToPage(it) },
+                    onPreviousPage = { if (!state.writingMode || !navigationIsStylus[0]) viewModel.previousPage() },
+                    onNextPage = { if (!state.writingMode || !navigationIsStylus[0]) viewModel.nextPage() },
+                    onThemeChange = { viewModel.updateTheme(it) },
+                    onToggleOrientation = {
+                        (context as? Activity)?.let { currentActivity ->
+                            currentActivity.requestedOrientation = if (
+                                currentActivity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                            ) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        }
+                    },
+                    onToggleMovementLock = { movementLocked = !movementLocked },
+                    onToggleWritingMode = { viewModel.setWritingMode(!state.writingMode) },
+                    onMoveModule = { id, edge, offset -> viewModel.moveReaderModule(id, edge, offset) },
+                    onOpenStudy = { studyOpen = !studyOpen }
+                ),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Top Bar Overlay (windowed mode only)
         AnimatedVisibility(
-            visible = isWindowed || (state.isControlsVisible && !isPresenting),
+            visible = isWindowed,
             enter = fadeIn() + slideInVertically(),
             exit = fadeOut() + slideOutVertically(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1415,9 +1597,9 @@ fun ReaderScreen(
                 )
             }
         }
-        // Bottom Bar Overlay
+        // Bottom Bar Overlay (kept hidden when modular bubbles are active)
         AnimatedVisibility(
-            visible = state.isControlsVisible && !isWindowed && !isPresenting,
+            visible = false,
             enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180), initialOffsetY = { it }),
             exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(animationSpec = tween(140), targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1811,6 +1993,17 @@ fun ReaderScreen(
             initialTab = selectionDictInitialTab,
             onPlayTts = { text -> viewModel.startTts(text) },
             onDismiss = { showSelectionDictDialog = false }
+        )
+    }
+
+    if (showModulesSheet) {
+        ReaderModulesSheet(
+            isVisible = true,
+            config = readerLayout,
+            onSetEnabled = viewModel::setReaderModuleEnabled,
+            onMoveModule = { id, edge -> viewModel.moveReaderModule(id, edge) },
+            onReset = viewModel::resetReaderLayout,
+            onDismiss = { showModulesSheet = false }
         )
     }
 

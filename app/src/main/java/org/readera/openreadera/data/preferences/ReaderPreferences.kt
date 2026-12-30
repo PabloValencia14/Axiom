@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.readera.openreadera.data.model.AppThemeMode
 import org.readera.openreadera.data.model.ReaderColorTheme
+import org.readera.openreadera.data.model.ReaderLayoutConfig
 import org.readera.openreadera.data.model.ReaderSettings
 import org.readera.openreadera.data.model.ReaderViewMode
 
@@ -198,6 +199,21 @@ class ReaderPreferences(context: Context) {
         prefs.edit().putBoolean("font_bold", enabled).apply()
         _settings.value = _settings.value.copy(fontBold = enabled)
     }
+    // Modular Reader Bubble Layout
+    private val _readerLayout = MutableStateFlow(
+        ReaderLayoutConfig.deserialize(prefs.getString("reader_layout_config", null))
+    )
+    val readerLayout: StateFlow<ReaderLayoutConfig> = _readerLayout.asStateFlow()
+
+    fun updateReaderLayout(config: ReaderLayoutConfig) {
+        prefs.edit().putString("reader_layout_config", config.serialize()).apply()
+        _readerLayout.value = config
+    }
+
+    fun resetReaderLayout() {
+        updateReaderLayout(ReaderLayoutConfig.default())
+    }
+
     fun refreshAfterSync() {
         _appThemeMode.value = loadAppThemeMode()
         _dynamicColor.value = prefs.getBoolean("dynamic_color", false)
@@ -206,6 +222,7 @@ class ReaderPreferences(context: Context) {
             .let { if (it.isFinite()) it.coerceIn(0.5f, 2.0f) else 1.0f }
         _settings.value = loadSettings()
         _libraryCompactMode.value = prefs.getBoolean("library_compact_mode", false)
+        _readerLayout.value = ReaderLayoutConfig.deserialize(prefs.getString("reader_layout_config", null))
     }
 
 }

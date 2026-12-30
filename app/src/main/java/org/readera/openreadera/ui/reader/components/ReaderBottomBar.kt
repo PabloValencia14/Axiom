@@ -461,7 +461,7 @@ internal fun ReaderThemeChoices(currentTheme: ReaderColorTheme, onThemeChange: (
     }
 }
 
-private fun flattenOutlineForScrubber(items: List<OutlineItem>, totalPages: Int): List<OutlineItem> {
+internal fun flattenOutlineForScrubber(items: List<OutlineItem>, totalPages: Int): List<OutlineItem> {
     if (items.isEmpty() || totalPages <= 1) return emptyList()
     val source = if (items.size <= 2 && items.any { it.children.isNotEmpty() }) {
         items.flatMap { listOf(it) + it.children }
@@ -475,7 +475,7 @@ private fun flattenOutlineForScrubber(items: List<OutlineItem>, totalPages: Int)
 }
 
 @Composable
-private fun ScrubberLegendItem(color: Color, isTick: Boolean, label: String) {
+internal fun ScrubberLegendItem(color: Color, isTick: Boolean, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (isTick) {
             Box(
@@ -500,7 +500,7 @@ private fun ScrubberLegendItem(color: Color, isTick: Boolean, label: String) {
 }
 
 @Composable
-private fun ExpressiveChapterScrubber(
+internal fun ExpressiveChapterScrubber(
     value: Float,
     totalPages: Int,
     isDragging: Boolean,

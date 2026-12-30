@@ -51,6 +51,9 @@ class MobiEpubEngine(context: Context) : DocumentEngine {
     override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions): Boolean =
         epubEngine?.renderPage(pageIndex, targetBitmap, options) ?: false
 
+    override fun renderPageRegion(pageIndex: Int, region: RectF, targetBitmap: Bitmap, options: RenderOptions): Boolean =
+        epubEngine?.renderPageRegion(pageIndex, region, targetBitmap, options) ?: false
+
     override fun getPageText(pageIndex: Int): String = epubEngine?.getPageText(pageIndex).orEmpty()
 
     override fun getPageTextLayout(pageIndex: Int): PageTextLayout =

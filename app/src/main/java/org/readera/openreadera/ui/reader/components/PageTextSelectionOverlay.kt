@@ -20,6 +20,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readera.openreadera.data.model.DrawingStroke
+import org.readera.openreadera.data.model.StrokeToolType
 import org.readera.openreadera.engine.PageTextLayout
 import kotlin.math.abs
 
@@ -138,6 +140,75 @@ internal object PageTextSelectionMath {
         currentBox?.let { result += it }
         return result
     }
+
+    /** Returns the topmost highlight stroke (rectangular or freehand/legacy) covering ([normX], [normY]). */
+    fun findHighlightStrokeAt(
+        strokes: List<DrawingStroke>,
+        normX: Float,
+        normY: Float,
+        pad: Float = 0.012f
+    ): DrawingStroke? {
+        for (i in strokes.indices.reversed()) {
+            val stroke = strokes[i]
+            if (stroke.toolType != StrokeToolType.HIGHLIGHTER &&
+                stroke.toolType != StrokeToolType.FREE_HIGHLIGHTER
+            ) continue
+            val data = stroke.parseData()
+            if (data.points.isEmpty()) continue
+            if (data.isRectangularHighlight) {
+                val pairs = data.points.chunked(2)
+                for (pair in pairs) {
+                    if (pair.size != 2) continue
+                    val left = minOf(pair[0].x, pair[1].x) - pad
+                    val right = maxOf(pair[0].x, pair[1].x) + pad
+                    val top = minOf(pair[0].y, pair[1].y) - pad
+                    val bottom = maxOf(pair[0].y, pair[1].y) + pad
+                    if (normX in left..right && normY in top..bottom) {
+                        return stroke
+                    }
+                }
+            } else {
+                // Freehand or legacy non-rectangular highlight stroke: hit-test polyline segments.
+                val threshold = maxOf(pad * 2f, (stroke.strokeWidth / 700f).coerceIn(0.018f, 0.045f))
+                val thresholdSq = threshold * threshold
+                val pts = data.points
+                if (pts.size == 1) {
+                    val p = pts[0]
+                    val dx = normX - p.x
+                    val dy = normY - p.y
+                    if (dx * dx + dy * dy <= thresholdSq) return stroke
+                } else {
+                    for (j in 0 until pts.size - 1) {
+                        if (distToSegmentSq(normX, normY, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y) <= thresholdSq) {
+                            return stroke
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun distToSegmentSq(
+        px: Float, py: Float,
+        ax: Float, ay: Float,
+        bx: Float, by: Float
+    ): Float {
+        val abx = bx - ax
+        val aby = by - ay
+        val lenSq = abx * abx + aby * aby
+        if (lenSq <= 1e-8f) {
+            val dx = px - ax
+            val dy = py - ay
+            return dx * dx + dy * dy
+        }
+        val t = (((px - ax) * abx + (py - ay) * aby) / lenSq).coerceIn(0f, 1f)
+        val cx = ax + t * abx
+        val cy = ay + t * aby
+        val dx = px - cx
+        val dy = py - cy
+        return dx * dx + dy * dy
+    }
 }
 
 private enum class DraggedHandle { START, END }
@@ -151,18 +222,27 @@ fun PageTextSelectionOverlay(
     enabled: Boolean,
     zoomScale: Float,
     selection: PageTextSelection?,
-    onSelectionChanged: (PageTextSelection?) -> Unit
+    onSelectionChanged: (PageTextSelection?) -> Unit,
+    highlights: List<DrawingStroke> = emptyList(),
+    onHighlightTapped: ((DrawingStroke) -> Unit)? = null
 ) {
-    if (!enabled || pageTextLayout == null || pageTextLayout.words.isEmpty()) return
+    if (!enabled) return
+    val hasText = pageTextLayout != null && pageTextLayout.words.isNotEmpty()
+    val hasHighlights = highlights.any {
+        it.toolType == StrokeToolType.HIGHLIGHTER || it.toolType == StrokeToolType.FREE_HIGHLIGHTER
+    }
+    if (!hasText && !hasHighlights) return
 
     val haptics = LocalHapticFeedback.current
     val currentSelection by rememberUpdatedState(selection)
     val currentCallback by rememberUpdatedState(onSelectionChanged)
+    val currentHighlights by rememberUpdatedState(highlights)
+    val currentHighlightTap by rememberUpdatedState(onHighlightTapped)
     val currentZoom by rememberUpdatedState(zoomScale)
 
     val activeSelection = selection?.takeIf { it.page == page }
     val lineRects = remember(activeSelection, pageTextLayout) {
-        if (activeSelection == null) emptyList()
+        if (activeSelection == null || pageTextLayout == null) emptyList()
         else PageTextSelectionMath.selectionLineRects(
             pageTextLayout,
             activeSelection.startWordIndex,
@@ -193,7 +273,8 @@ fun PageTextSelectionOverlay(
                 }
 
                 fun handleCenter(wordIndex: Int, isStart: Boolean): Offset? {
-                    val word = pageTextLayout.words.getOrNull(wordIndex) ?: return null
+                    val layout = pageTextLayout ?: return null
+                    val word = layout.words.getOrNull(wordIndex) ?: return null
                     val fit = PageDrawingGeometry.fitRect(
                         size.width.toFloat(),
                         size.height.toFloat(),
@@ -211,11 +292,12 @@ fun PageTextSelectionOverlay(
                         return@awaitEachGesture
                     }
                     val sel = currentSelection?.takeIf { it.page == page }
+                    val layout = pageTextLayout
                     val invScale = 1f / currentZoom.coerceAtLeast(1f)
                     val handleHitRadius = 30.dp.toPx() * invScale
 
                     // 1. If a selection is already active, check handle dragging first.
-                    if (sel != null) {
+                    if (sel != null && layout != null) {
                         val startHandle = handleCenter(sel.startWordIndex, isStart = true)
                         val endHandle = handleCenter(sel.endWordIndex, isStart = false)
                         val hitStart = startHandle != null &&
@@ -240,11 +322,11 @@ fun PageTextSelectionOverlay(
                                 val norm = toNorm(change.position)
                                 if (norm != null) {
                                     val target = PageTextSelectionMath.findNearestWordIndex(
-                                        pageTextLayout, norm.first, norm.second
+                                        layout, norm.first, norm.second
                                     )
                                     if (target != null) {
                                         val updated = PageTextSelectionMath.buildSelection(
-                                            page, pageTextLayout, anchor, target
+                                            page, layout, anchor, target
                                         )
                                         if (updated != null) currentCallback(updated)
                                     }
@@ -282,21 +364,36 @@ fun PageTextSelectionOverlay(
                         false
                     } == null
 
-                    if (releasedEarly && sel != null && !movedOrCancelled) {
-                        // Tapping anywhere clears active selection.
-                        currentCallback(null)
+                    if (releasedEarly && !movedOrCancelled) {
+                        if (sel != null) {
+                            // Tapping anywhere clears active selection.
+                            currentCallback(null)
+                            return@awaitEachGesture
+                        }
+                        val tapCallback = currentHighlightTap
+                        if (tapCallback != null) {
+                            val norm = toNorm(startPos)
+                            val hit = if (norm != null) {
+                                PageTextSelectionMath.findHighlightStrokeAt(
+                                    currentHighlights, norm.first, norm.second
+                                )
+                            } else null
+                            if (hit != null) {
+                                tapCallback(hit)
+                            }
+                        }
                         return@awaitEachGesture
                     }
 
-                    if (!longPressed || movedOrCancelled) return@awaitEachGesture
+                    if (!longPressed || movedOrCancelled || layout == null) return@awaitEachGesture
 
                     val norm = toNorm(startPos) ?: return@awaitEachGesture
                     val wordIndex = PageTextSelectionMath.findWordIndex(
-                        pageTextLayout, norm.first, norm.second
+                        layout, norm.first, norm.second
                     ) ?: return@awaitEachGesture
 
                     val initial = PageTextSelectionMath.buildSelection(
-                        page, pageTextLayout, wordIndex, wordIndex
+                        page, layout, wordIndex, wordIndex
                     ) ?: return@awaitEachGesture
 
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -311,11 +408,11 @@ fun PageTextSelectionOverlay(
                         val dragNorm = toNorm(change.position)
                         if (dragNorm != null) {
                             val dragWord = PageTextSelectionMath.findNearestWordIndex(
-                                pageTextLayout, dragNorm.first, dragNorm.second
+                                layout, dragNorm.first, dragNorm.second
                             )
                             if (dragWord != null) {
                                 val updated = PageTextSelectionMath.buildSelection(
-                                    page, pageTextLayout, wordIndex, dragWord
+                                    page, layout, wordIndex, dragWord
                                 )
                                 if (updated != null) currentCallback(updated)
                             }
@@ -324,7 +421,7 @@ fun PageTextSelectionOverlay(
                 }
             }
     ) {
-        if (activeSelection == null || lineRects.isEmpty()) return@Canvas
+        if (activeSelection == null || lineRects.isEmpty() || pageTextLayout == null) return@Canvas
         val fit = PageDrawingGeometry.fitRect(size.width, size.height, pageAspectRatio)
         if (fit.width <= 1f || fit.height <= 1f) return@Canvas
 

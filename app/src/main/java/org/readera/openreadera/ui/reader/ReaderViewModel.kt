@@ -454,7 +454,7 @@ class ReaderViewModel(
         val docEngine = engine
         val state = _uiState.value
         val clampedScale = scale.coerceIn(1f, ZoomTileGeometry.MAX_ZOOM)
-        val supportsRegion = docEngine is AndroidPdfEngine || docEngine is CbzEngine
+        val supportsRegion = docEngine != null
         if (!supportsRegion || clampedScale < ZoomTileGeometry.MIN_TILE_ZOOM || isDoublePageMode(state.settings)) {
             zoomTileJob?.cancel()
             pendingZoomRequest = null
@@ -1391,6 +1391,37 @@ class ReaderViewModel(
         }
     }
 
+    /** Saves a quote AND draws a persistent rectangular highlight stroke on the page. */
+    fun addHighlightFromSelection(
+        page: Int,
+        text: String,
+        colorHex: String,
+        lineRects: List<android.graphics.RectF>
+    ) {
+        addQuote(text = text, note = "", colorHex = colorHex, page = page)
+        if (lineRects.isEmpty()) return
+        val normalizedCorners = lineRects.flatMap { r ->
+            listOf(
+                StrokePoint(r.left.coerceIn(0f, 1f), r.top.coerceIn(0f, 1f)),
+                StrokePoint(r.right.coerceIn(0f, 1f), r.bottom.coerceIn(0f, 1f))
+            )
+        }
+        val anchor = engine?.getPageTextRange(page)?.let { range ->
+            DrawingPageAnchor(range.chapterIndex, range.startOffset)
+        }
+        val json = DrawingStroke.serializeRectangularHighlights(normalizedCorners, anchor)
+        onStrokeFinished(
+            DrawingStroke(
+                bookId = bookId,
+                page = page,
+                toolType = StrokeToolType.HIGHLIGHTER,
+                colorHex = colorHex,
+                strokeWidth = 20f,
+                pointsJson = json
+            )
+        )
+    }
+
     fun updateQuote(quote: Quote) {
         viewModelScope.launch {
             repository.updateQuote(quote)
@@ -1410,6 +1441,20 @@ class ReaderViewModel(
     }
 
     // Stylus Inking & Drawing methods
+
+    val readerLayout: StateFlow<ReaderLayoutConfig> = preferences.readerLayout
+
+    fun moveReaderModule(id: ReaderModuleId, edge: DockEdge, edgeOffset: Float = preferences.readerLayout.value.stateFor(id).edgeOffset) {
+        preferences.updateReaderLayout(preferences.readerLayout.value.moveModule(id, edge, edgeOffset))
+    }
+
+    fun setReaderModuleEnabled(id: ReaderModuleId, enabled: Boolean) {
+        preferences.updateReaderLayout(preferences.readerLayout.value.setEnabled(id, enabled))
+    }
+
+    fun resetReaderLayout() {
+        preferences.resetReaderLayout()
+    }
 
     fun setDrawingTool(tool: DrawingTool) {
         val state = _uiState.value

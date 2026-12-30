@@ -6,6 +6,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readera.openreadera.data.model.DrawingStroke
+import org.readera.openreadera.data.model.StrokePoint
+import org.readera.openreadera.data.model.StrokeToolType
 import org.readera.openreadera.engine.PageTextLayout
 import org.readera.openreadera.engine.PageTextWord
 import org.robolectric.RobolectricTestRunner
@@ -62,5 +65,47 @@ class PageTextSelectionMathTest {
         assertEquals(0.45f, rects[0].right, 0.001f)
         assertEquals(0.10f, rects[1].left, 0.001f)
         assertEquals(0.50f, rects[1].right, 0.001f)
+    }
+
+    @Test
+    fun findHighlightStrokeAtReturnsTopmostMatchingHighlight() {
+        val json1 = DrawingStroke.serializeRectangularHighlights(
+            listOf(StrokePoint(0.10f, 0.10f), StrokePoint(0.50f, 0.16f))
+        )
+        val json2 = DrawingStroke.serializeRectangularHighlights(
+            listOf(StrokePoint(0.20f, 0.11f), StrokePoint(0.40f, 0.15f))
+        )
+        val s1 = DrawingStroke(id = 1L, bookId = 1L, page = 0, toolType = StrokeToolType.HIGHLIGHTER, colorHex = "#FEF08A", pointsJson = json1)
+        val s2 = DrawingStroke(id = 2L, bookId = 1L, page = 0, toolType = StrokeToolType.HIGHLIGHTER, colorHex = "#BBF7D0", pointsJson = json2)
+        val pen = DrawingStroke(id = 3L, bookId = 1L, page = 0, toolType = StrokeToolType.PEN, colorHex = "#000000", pointsJson = json1)
+        assertEquals(s2, PageTextSelectionMath.findHighlightStrokeAt(listOf(s1, s2, pen), 0.30f, 0.13f))
+        assertEquals(s1, PageTextSelectionMath.findHighlightStrokeAt(listOf(s1, s2, pen), 0.12f, 0.13f))
+        assertNull(PageTextSelectionMath.findHighlightStrokeAt(listOf(s1, s2, pen), 0.85f, 0.85f))
+    }
+
+    @Test
+    fun findHighlightStrokeAtMatchesFreehandAndLegacyPolylineHighlights() {
+        val freeJson = DrawingStroke.serializePoints(
+            listOf(StrokePoint(0.10f, 0.40f), StrokePoint(0.50f, 0.40f))
+        )
+        val freeStroke = DrawingStroke(
+            id = 10L, bookId = 1L, page = 0,
+            toolType = StrokeToolType.FREE_HIGHLIGHTER,
+            colorHex = "#FEF08A",
+            strokeWidth = 20f,
+            pointsJson = freeJson
+        )
+        val legacyHighlight = DrawingStroke(
+            id = 11L, bookId = 1L, page = 0,
+            toolType = StrokeToolType.HIGHLIGHTER,
+            colorHex = "#BBF7D0",
+            strokeWidth = 20f,
+            pointsJson = DrawingStroke.serializePoints(
+                listOf(StrokePoint(0.10f, 0.60f), StrokePoint(0.60f, 0.60f))
+            )
+        )
+        assertEquals(freeStroke, PageTextSelectionMath.findHighlightStrokeAt(listOf(freeStroke, legacyHighlight), 0.30f, 0.41f))
+        assertEquals(legacyHighlight, PageTextSelectionMath.findHighlightStrokeAt(listOf(freeStroke, legacyHighlight), 0.35f, 0.61f))
+        assertNull(PageTextSelectionMath.findHighlightStrokeAt(listOf(freeStroke, legacyHighlight), 0.35f, 0.25f))
     }
 }

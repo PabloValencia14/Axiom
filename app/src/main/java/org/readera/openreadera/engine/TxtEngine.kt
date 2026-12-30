@@ -166,7 +166,22 @@ class TxtEngine : DocumentEngine {
         return PageSize(w, h)
     }
 
-    override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions): Boolean {
+    override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions): Boolean =
+        renderPageInternal(pageIndex, null, targetBitmap, options)
+
+    override fun renderPageRegion(
+        pageIndex: Int,
+        region: RectF,
+        targetBitmap: Bitmap,
+        options: RenderOptions
+    ): Boolean = renderPageInternal(pageIndex, region, targetBitmap, options)
+
+    private fun renderPageInternal(
+        pageIndex: Int,
+        region: RectF?,
+        targetBitmap: Bitmap,
+        options: RenderOptions
+    ): Boolean {
         val text = pageText(pages.getOrNull(pageIndex) ?: pages.firstOrNull() ?: return false)
 
         val (bgColor, _, headerColor) = when {
@@ -183,7 +198,19 @@ class TxtEngine : DocumentEngine {
         val (pageWidth, pageHeight) = getDimensions()
         val w = pageWidth.toInt()
         val h = pageHeight.toInt()
-        canvas.scale(targetBitmap.width / pageWidth, targetBitmap.height / pageHeight)
+        if (region != null) {
+            val left = region.left.coerceIn(0f, 1f)
+            val top = region.top.coerceIn(0f, 1f)
+            val right = region.right.coerceIn(left, 1f)
+            val bottom = region.bottom.coerceIn(top, 1f)
+            val rw = right - left
+            val rh = bottom - top
+            if (rw <= 0.001f || rh <= 0.001f) return false
+            canvas.scale(targetBitmap.width / (rw * pageWidth), targetBitmap.height / (rh * pageHeight))
+            canvas.translate(-left * pageWidth, -top * pageHeight)
+        } else {
+            canvas.scale(targetBitmap.width / pageWidth, targetBitmap.height / pageHeight)
+        }
         val scale = w / 1400f
 
         val marginX = (options.marginHorizontalDp * (1400f / 400f)).coerceIn(32f, 160f) * scale

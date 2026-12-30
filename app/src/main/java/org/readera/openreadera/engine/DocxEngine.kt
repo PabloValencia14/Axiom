@@ -104,6 +104,7 @@ class DocxEngine(context: Context) : DocumentEngine {
     override fun getPageCount() = delegate?.getPageCount() ?: 0
     override fun getPageSize(pageIndex: Int) = delegate?.getPageSize(pageIndex) ?: PageSize(0f, 0f)
     override fun renderPage(pageIndex: Int, targetBitmap: Bitmap, options: RenderOptions) = delegate?.renderPage(pageIndex, targetBitmap, options) ?: false
+    override fun renderPageRegion(pageIndex: Int, region: android.graphics.RectF, targetBitmap: Bitmap, options: RenderOptions) = delegate?.renderPageRegion(pageIndex, region, targetBitmap, options) ?: false
     override fun getPageText(pageIndex: Int) = delegate?.getPageText(pageIndex) ?: ""
     override fun getPageTextLayout(pageIndex: Int) = delegate?.getPageTextLayout(pageIndex) ?: PageTextLayout("", emptyList())
     override fun getPageTextRange(pageIndex: Int) = delegate?.getPageTextRange(pageIndex)
