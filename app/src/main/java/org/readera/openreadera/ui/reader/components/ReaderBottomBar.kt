@@ -6,18 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,10 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
@@ -221,10 +212,6 @@ fun ReaderBottomBar(
                     val displayPage = if (isDragging) dragValue.roundToInt() else currentPage
                     val percent = if (totalPages > 0) ((displayPage + 1).toFloat() / totalPages * 100).toInt() else 0
                     val timeText = if (estimatedMinutesRemaining > 0) " • ~${formatReadingDuration(estimatedMinutesRemaining)} restantes" else ""
-                    val currentChapter = remember(resolvedChapters, displayPage) {
-                        resolvedChapters.lastOrNull { it.page <= displayPage }
-                    }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
@@ -275,7 +262,6 @@ fun ReaderBottomBar(
                         chapters = resolvedChapters,
                         bookmarkPages = resolvedBookmarks,
                         notePages = resolvedNotes,
-                        currentChapterTitle = currentChapter?.title,
                         surfaceColor = barSurfaceColor,
                         onValueChange = {
                             isDragging = true
@@ -521,7 +507,6 @@ private fun ExpressiveChapterScrubber(
     chapters: List<OutlineItem>,
     bookmarkPages: List<Int>,
     notePages: List<Int>,
-    currentChapterTitle: String?,
     surfaceColor: Color,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
@@ -565,9 +550,8 @@ private fun ExpressiveChapterScrubber(
 
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
-    val density = LocalDensity.current
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .height(34.dp)
             .semantics {
@@ -599,57 +583,6 @@ private fun ExpressiveChapterScrubber(
             },
         contentAlignment = Alignment.Center
     ) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val thumbX = widthPx * fraction
-
-        // Floating preview bubble shown while dragging (Style 1)
-        AnimatedVisibility(
-            visible = isDragging && totalPages > 1,
-            enter = fadeIn(tween(100)) + scaleIn(tween(120), initialScale = 0.85f),
-            exit = fadeOut(tween(140)) + scaleOut(tween(120), targetScale = 0.9f),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset {
-                    val approxBubbleHalfPx = with(density) { 82.dp.roundToPx() }
-                    val minX = 0
-                    val maxX = maxOf(0, widthPx.roundToInt() - approxBubbleHalfPx * 2)
-                    val bubbleX = (thumbX.roundToInt() - approxBubbleHalfPx).coerceIn(minX, maxX)
-                    IntOffset(bubbleX, with(density) { (-54).dp.roundToPx() })
-                }
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f)),
-                modifier = Modifier.widthIn(min = 112.dp, max = 210.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Pág. ${displayPage + 1} · $percent%",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    if (!currentChapterTitle.isNullOrBlank()) {
-                        Text(
-                            text = currentChapterTitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            color = primaryColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
         Canvas(modifier = Modifier.fillMaxSize()) {
             val trackHeightPx = 10.dp.toPx()
             val trackCorner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
