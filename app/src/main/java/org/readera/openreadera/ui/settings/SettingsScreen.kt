@@ -8,6 +8,8 @@ import org.readera.openreadera.OpenReadEraApplication
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -197,10 +199,11 @@ fun SettingsScreen(
                                 icon = Icons.Default.VolumeUp,
                                 onClick = { showTtsSettingsDialog = true }
                             )
+                            if (preferences != null) PhononSettings(preferences)
                             SettingsSwitchItem(
                                 icon = Icons.Default.RecordVoiceOver,
                                 title = "Voz de Google en línea",
-                                subtitle = "Si la activas, el texto se envía a Google. Si la desactivas, Android usa la voz local.",
+                                subtitle = "Al activarla, se desactiva Phonon y se envía el texto a Google.",
                                 checked = useNeuralTtsOnline,
                                 onCheckedChange = { preferences?.updateUseNeuralTtsOnline(it) }
                             )
@@ -794,3 +797,75 @@ private fun ReaderThemeDialog(
     )
 }
 
+
+@Composable
+private fun PhononSettings(preferences: ReaderPreferences) {
+    val context = LocalContext.current.applicationContext
+    val selected by preferences.phononVoice.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(-1) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val pack = org.readera.openreadera.tts.PhononPack
+    SettingsItem(
+        title = "Phonon · Español de España",
+        subtitle = selected?.let { pack.label(it) } ?: "Desactivado · 13 voces sin conexión",
+        icon = Icons.Default.RecordVoiceOver,
+        onClick = {
+            ready = pack.installed(context)
+            open = true
+        }
+    )
+    if (!open) return
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Voces de Phonon") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!ready) {
+                    Text("Descarga las 13 voces desde Hugging Face (206 MB). Los libros se leen en el dispositivo. Al descargar aceptas la licencia CC BY-NC 4.0 de Gradium para uso no comercial.")
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://creativecommons.org/licenses/by-nc/4.0/deed.es"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }) { Text("Consultar licencia") }
+                    if (failed) Text("No se pudo verificar o descargar el paquete. Comprueba la conexión y el espacio disponible.", color = MaterialTheme.colorScheme.error)
+                    if (progress >= 0) Text("Descargando y verificando… $progress %")
+                }
+                if (ready || selected != null) {
+                    val options = listOf<String?>(null) + if (ready) pack.voices else emptyList()
+                    options.forEach { id ->
+                        Row(Modifier.fillMaxWidth().selectable(selected == id, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                            preferences.selectPhononVoice(id)
+                            open = false
+                        }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected == id, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(id?.let(pack::label) ?: "Desactivar Phonon")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!ready && progress < 0) TextButton(onClick = {
+                progress = 0
+                failed = false
+                scope.launch {
+                    try {
+                        pack.install(context) { progress = it }
+                        ready = true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed = true
+                    } finally {
+                        progress = -1
+                    }
+                }
+            }) { Text(if (failed) "Reintentar" else "Descargar") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("Cerrar") } }
+    )
+}

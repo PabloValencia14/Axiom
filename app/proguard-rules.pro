@@ -13,3 +13,6 @@
 -keep class com.tom_roush.** { *; }
 # Optional JPEG 2000 decoder that this app does not ship
 -dontwarn com.gemalto.jp2.**
+
+# ONNX Runtime uses JNI lookups by class and method name.
+-keep class ai.onnxruntime.** { *; }

@@ -43,7 +43,18 @@ class ReaderPreferences(context: Context) {
     private val _useNeuralTtsOnline = MutableStateFlow(prefs.getBoolean("use_neural_tts_online", false))
     val useNeuralTtsOnline: StateFlow<Boolean> = _useNeuralTtsOnline.asStateFlow()
 
+    private val _phononVoice = MutableStateFlow(prefs.getString("phonon_voice", null))
+    val phononVoice = _phononVoice.asStateFlow()
+
+    fun selectPhononVoice(id: String?) {
+        require(id == null || id in org.readera.openreadera.tts.PhononPack.voices)
+        if (id != null) updateUseNeuralTtsOnline(false)
+        prefs.edit().putString("phonon_voice", id).apply()
+        _phononVoice.value = id
+    }
+
     fun updateUseNeuralTtsOnline(enabled: Boolean) {
+        if (enabled) selectPhononVoice(null)
         prefs.edit().putBoolean("use_neural_tts_online", enabled).apply()
         _useNeuralTtsOnline.value = enabled
     }
@@ -217,6 +228,7 @@ class ReaderPreferences(context: Context) {
     fun refreshAfterSync() {
         _appThemeMode.value = loadAppThemeMode()
         _dynamicColor.value = prefs.getBoolean("dynamic_color", false)
+        _phononVoice.value = prefs.getString("phonon_voice", null)
         _useNeuralTtsOnline.value = prefs.getBoolean("use_neural_tts_online", false)
         _ttsSpeechRate.value = prefs.getFloat("tts_rate", 1.0f)
             .let { if (it.isFinite()) it.coerceIn(0.5f, 2.0f) else 1.0f }

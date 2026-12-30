@@ -325,7 +325,8 @@ class ReaderViewModel(
             },
             onError = { message -> _uiState.update { it.copy(error = message) } },
             initialSpeechRate = preferences.ttsSpeechRate.value,
-            initialOnlineTtsEnabled = preferences.useNeuralTtsOnline.value
+            initialOnlineTtsEnabled = preferences.useNeuralTtsOnline.value,
+            initialVoice = preferences.phononVoice.value
         )
     }
     private val naturalTtsPlayer: NaturalTtsPlayer by naturalTtsPlayerDelegate
@@ -674,6 +675,11 @@ class ReaderViewModel(
     }
 
     private fun observeTtsSettings() {
+        viewModelScope.launch {
+            preferences.phononVoice.collect {
+                if (naturalTtsPlayerDelegate.isInitialized()) naturalTtsPlayer.setVoice(it)
+            }
+        }
         viewModelScope.launch {
             preferences.ttsSpeechRate.collect { rate ->
                 if (naturalTtsPlayerDelegate.isInitialized()) {

@@ -23,7 +23,8 @@ class NaturalTtsPlayer(
     private val onStateChanged: (isPlaying: Boolean) -> Unit,
     private val onError: (message: String) -> Unit,
     initialSpeechRate: Float = 1.0f,
-    initialOnlineTtsEnabled: Boolean = false
+    initialOnlineTtsEnabled: Boolean = false,
+    initialVoice: String? = null
 ) : TextToSpeech.OnInitListener {
     @Volatile private var onlineTtsEnabled = initialOnlineTtsEnabled
     @Volatile private var activeCall: okhttp3.Call? = null
@@ -58,6 +59,24 @@ class NaturalTtsPlayer(
         }
     }
 
+    private var phonon: PhononPlayback? = null
+    private var selectedVoice = initialVoice
+
+    fun setVoice(id: String?) {
+        if (id == selectedVoice) return
+        selectedVoice = id
+        phononFailed = false
+        if (!isActive) return
+        playJob?.cancel()
+        phonon?.close()
+        phonon = null
+        mediaPlayer?.release()
+        mediaPlayer = null
+        systemTts?.stop()
+        pendingSystemTtsText = null
+        if (!isPaused) playCurrentSentence()
+    }
+
     private var mediaPlayer: MediaPlayer? = null
     private var mediaSession: MediaSession? = null
     private var systemTts: TextToSpeech? = null
@@ -75,6 +94,7 @@ class NaturalTtsPlayer(
 
     private var sentences = listOf<String>()
     private var currentIndex = 0
+    private var phononFailed = false
     private var isPaused = false
     private var usingSystemTts = false
     private var pendingSystemTtsText: String? = null
@@ -85,6 +105,7 @@ class NaturalTtsPlayer(
 
     fun setSpeechRate(rate: Float) {
         speechRate = if (rate.isFinite()) rate.coerceIn(0.5f, 2.0f) else 1.0f
+        phonon?.rate(speechRate)
         systemTts?.setSpeechRate(speechRate)
         mediaPlayer?.let { player ->
             runCatching { player.playbackParams = player.playbackParams.setSpeed(speechRate) }
@@ -245,7 +266,38 @@ class NaturalTtsPlayer(
         updateMediaSessionState(playing = true)
 
         playJob?.cancel()
-        if (!onlineTtsEnabled) {
+        phonon?.close()
+        phonon = null
+        val voice = selectedVoice
+        if (voice != null && voice in PhononPack.voices && !phononFailed) {
+            usingSystemTts = false
+            pendingSystemTtsText = null
+            val playback = PhononPlayback()
+            phonon = playback
+            playback.rate(speechRate)
+            if (isPaused) playback.pause()
+            playJob = playerScope.launch {
+                try {
+                    playback.play(PhononPack.dir(context), voice, sentences, currentIndex) { index ->
+                        currentIndex = index
+                        onSentenceChanged(index, sentences[index])
+                    }
+                    ensureActive()
+                    stop()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    ensureActive()
+                    if (e !is Exception && e !is LinkageError) throw e
+                    Log.e(TAG, "Phonon unavailable", e)
+                    phononFailed = true
+                    phonon = null
+                    if (!isPaused) playSystemTts(sentences[currentIndex])
+                }
+            }
+            return
+        }
+        if (!onlineTtsEnabled || voice != null) {
             playSystemTts(sentence)
             return
         }
@@ -343,6 +395,7 @@ class NaturalTtsPlayer(
 
     fun pause() {
         isPaused = true
+        phonon?.pause()
         pendingSystemTtsText = null
         mediaPlayer?.let {
             if (it.isPlaying) it.pause()
@@ -354,6 +407,12 @@ class NaturalTtsPlayer(
 
     fun resume() {
         isPaused = false
+        phonon?.let {
+            it.resume()
+            updateMediaSessionState(playing = true)
+            onStateChanged(true)
+            return
+        }
         mediaPlayer?.let {
             it.start()
             updateMediaSessionState(playing = true)
@@ -382,6 +441,9 @@ class NaturalTtsPlayer(
     }
 
     fun stop() {
+        phononFailed = false
+        phonon?.close()
+        phonon = null
         isPaused = false
         isActive = false
         pendingSystemTtsText = null

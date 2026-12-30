@@ -10,6 +10,20 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class ReaderPreferencesTtsTest {
+    @Test
+    fun phononAndOnlineAreExclusiveAcrossRestarts() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = ReaderPreferences(context)
+        prefs.updateUseNeuralTtsOnline(true)
+        prefs.selectPhononVoice("Nerea")
+        val local = ReaderPreferences(context)
+        assertEquals("Nerea", local.phononVoice.value)
+        assertEquals(false, local.useNeuralTtsOnline.value)
+        local.updateUseNeuralTtsOnline(true)
+        assertEquals(null, ReaderPreferences(context).phononVoice.value)
+        assertEquals(true, ReaderPreferences(context).useNeuralTtsOnline.value)
+    }
+
 
     @Test
     fun speechRatePersistsAndClampsAtBothBounds() {
