@@ -1,6 +1,8 @@
 package org.readera.openreadera.ui.reader.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.RestartAlt
@@ -20,6 +22,7 @@ import org.readera.openreadera.data.model.ReaderModuleId
 fun ReaderModulesSheet(
     isVisible: Boolean,
     config: ReaderLayoutConfig,
+    onReadAloudVisible: (Boolean) -> Unit,
     onSetEnabled: (ReaderModuleId, Boolean) -> Unit,
     onMoveModule: (ReaderModuleId, DockEdge) -> Unit,
     onReset: () -> Unit,
@@ -34,6 +37,7 @@ fun ReaderModulesSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -100,6 +104,15 @@ fun ReaderModulesSheet(
                                     onSetEnabled(moduleId, checked)
                                 }
                             )
+                        }
+                        if (moduleId == ReaderModuleId.ACTIONS && state.enabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Leer en voz alta", modifier = Modifier.weight(1f))
+                                Switch(checked = config.showReadAloud, onCheckedChange = onReadAloudVisible)
+                            }
                         }
                         if (state.enabled) {
                             Row(

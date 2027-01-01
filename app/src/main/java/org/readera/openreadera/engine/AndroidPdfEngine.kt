@@ -300,7 +300,7 @@ class AndroidPdfEngine(context: Context) : DocumentEngine {
         val file = openedFile ?: return emptyList()
         if (file.length() > MAX_EAGER_OUTLINE_BYTES && textDocument == null) {
             // Opening a large PDF just to inspect its outline can take several seconds.
-            return syntheticOutline(openedPageCount)
+            return emptyList()
         }
         return synchronized(textLock) {
         if (openedFile !== file) return@synchronized emptyList()
@@ -325,7 +325,7 @@ class AndroidPdfEngine(context: Context) : DocumentEngine {
                     catch (_: Exception) { -1 }
                     if (page >= 0 && page < document.numberOfPages) {
                         result += OutlineItem(item.title.orEmpty(), page, depth, children)
-                    }
+                    } else result.addAll(children)
                     item = item.nextSibling
                 }
                 return result
@@ -334,15 +334,7 @@ class AndroidPdfEngine(context: Context) : DocumentEngine {
             if (embedded.isNotEmpty()) return embedded
         }
 
-        syntheticOutline(document.numberOfPages)
-        }
-    }
-
-    private fun syntheticOutline(total: Int): List<OutlineItem> {
-        if (total <= 0) return emptyList()
-        val step = maxOf(1, total / 10)
-        return (0 until total step step).map { index ->
-            OutlineItem(title = "Capítulo ${(index / step) + 1}", page = index, level = 0)
+        emptyList()
         }
     }
 

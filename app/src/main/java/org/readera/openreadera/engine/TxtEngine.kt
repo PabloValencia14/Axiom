@@ -76,9 +76,13 @@ class TxtEngine : DocumentEngine {
         val padding = (font.ascent - font.top) + (font.bottom - font.descent)
         val availableHeight = metrics.bodyBottom - metrics.bodyTop - padding
 
+        val headings = textChapters(body)
+        val breaks = headings.map { it.first }.iterator()
+        var boundary = if (breaks.hasNext()) breaks.next() else body.length
         var sectionStart = 0
         while (sectionStart < body.length) {
-            val sectionEnd = sectionEnd(sectionStart)
+            while (boundary <= sectionStart) boundary = if (breaks.hasNext()) breaks.next() else body.length
+            val sectionEnd = minOf(boundary, sectionEnd(sectionStart))
             val layout = bodyLayout(body.substring(sectionStart, sectionEnd), width.toInt(), currentOptions, paint)
             var nextSection = sectionEnd
             var firstLine = 0
@@ -88,7 +92,7 @@ class TxtEngine : DocumentEngine {
                 while (lastLine + 1 < layout.lineCount && layout.getLineBottom(lastLine + 1) - top <= availableHeight) lastLine++
                 val start = sectionStart + layout.getLineStart(firstLine)
                 // An unfinished last page continues with the text of the next section.
-                if (lastLine == layout.lineCount - 1 && sectionEnd < body.length && firstLine > 0) {
+                if (lastLine == layout.lineCount - 1 && sectionEnd < boundary && firstLine > 0) {
                     nextSection = start
                     break
                 }
@@ -98,8 +102,10 @@ class TxtEngine : DocumentEngine {
             sectionStart = nextSection
         }
         pages = newPages
-        for (page in newPages.indices step 10) {
-            outlineItems.add(OutlineItem(title = "Sección ${page / 10 + 1}", page = page, level = 0))
+        var page = 0
+        for ((offset, title) in headings) {
+            while (page < pages.lastIndex && pages[page].end <= offset) page++
+            if (page in pages.indices) outlineItems.add(OutlineItem(title, page))
         }
     }
 

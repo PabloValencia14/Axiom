@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -57,6 +60,7 @@ data class ModularReaderCallbacks(
     val onOpenSettings: () -> Unit,
     val onToggleBookmark: () -> Unit,
     val onOpenToc: () -> Unit,
+    val onReadAloud: (() -> Unit)?,
     val onOpenModulesSheet: () -> Unit,
     val onOpenMore: () -> Unit,
     val onPageChange: (Int) -> Unit,
@@ -67,7 +71,14 @@ data class ModularReaderCallbacks(
     val onToggleMovementLock: () -> Unit,
     val onToggleWritingMode: () -> Unit,
     val onMoveModule: (ReaderModuleId, DockEdge, Float) -> Unit,
-    val onOpenStudy: () -> Unit
+    val onOpenStudy: () -> Unit,
+    val onTtsTogglePlay: () -> Unit = {},
+    val onTtsNext: () -> Unit = {},
+    val onTtsPrevious: () -> Unit = {},
+    val onTtsPrevWord: () -> Unit = {},
+    val onTtsNextWord: () -> Unit = {},
+    val onTtsStop: () -> Unit = {},
+    val onTtsSleepTimer: (Int?) -> Unit = {}
 )
 
 private data class ActiveBubbleDrag(
@@ -127,6 +138,9 @@ fun ModularReaderOverlay(
     chapters: List<OutlineItem>,
     bookmarkPages: List<Int>,
     notePages: List<Int>,
+    isTtsActive: Boolean = false,
+    isTtsPlaying: Boolean = false,
+    ttsSleepTimerMinutes: Int? = null,
     callbacks: ModularReaderCallbacks,
     modifier: Modifier = Modifier
 ) {
@@ -190,14 +204,16 @@ fun ModularReaderOverlay(
             .onSizeChanged { containerSize = it }
     ) {
         AnimatedVisibility(
-            visible = visible,
+            visible = visible || (isTtsActive && config.stateFor(ReaderModuleId.NARRATION).enabled),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 DockEdge.entries.forEach { edge ->
-                    val mods = config.enabledModulesOn(edge)
+                    val mods = config.enabledModulesOn(edge).filter { mod ->
+                        if (mod.id == ReaderModuleId.NARRATION) isTtsActive else visible
+                    }
                     if (mods.isEmpty()) return@forEach
 
                     if (mods.size == 1) {
@@ -228,6 +244,8 @@ fun ModularReaderOverlay(
                                 chapters = chapters,
                                 bookmarkPages = bookmarkPages,
                                 notePages = notePages,
+                                isTtsPlaying = isTtsPlaying,
+                                ttsSleepTimerMinutes = ttsSleepTimerMinutes,
                                 callbacks = callbacks,
                                 onDragStart = startDrag,
                                 onDragDelta = updateDrag,
@@ -273,6 +291,8 @@ fun ModularReaderOverlay(
                                     chapters = chapters,
                                     bookmarkPages = bookmarkPages,
                                     notePages = notePages,
+                                    isTtsPlaying = isTtsPlaying,
+                                    ttsSleepTimerMinutes = ttsSleepTimerMinutes,
                                     callbacks = callbacks,
                                     onDragStart = startDrag,
                                     onDragDelta = updateDrag,
@@ -319,6 +339,8 @@ fun ModularReaderOverlay(
                                     chapters = chapters,
                                     bookmarkPages = bookmarkPages,
                                     notePages = notePages,
+                                    isTtsPlaying = isTtsPlaying,
+                                    ttsSleepTimerMinutes = ttsSleepTimerMinutes,
                                     callbacks = callbacks,
                                     onDragStart = startDrag,
                                     onDragDelta = updateDrag,
@@ -445,6 +467,8 @@ private fun ModularBubbleSlot(
     chapters: List<OutlineItem>,
     bookmarkPages: List<Int>,
     notePages: List<Int>,
+    isTtsPlaying: Boolean,
+    ttsSleepTimerMinutes: Int?,
     callbacks: ModularReaderCallbacks,
     onDragStart: (ReaderModuleId, DockEdge, Float, Offset, IntSize) -> Unit,
     onDragDelta: (Offset) -> Unit,
@@ -576,6 +600,11 @@ private fun ModularBubbleSlot(
                     IconButton(onClick = callbacks.onOpenAssistant, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "Asistente IA", tint = MaterialTheme.colorScheme.primary)
                     }
+                    callbacks.onReadAloud?.let { readAloud ->
+                        IconButton(onClick = readAloud, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = "Leer en voz alta")
+                        }
+                    }
                     IconButton(onClick = callbacks.onOpenSearch, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Search, contentDescription = "Buscar")
                     }
@@ -609,7 +638,7 @@ private fun ModularBubbleSlot(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         gripIcon()
-                        buttons()
+                        Row(Modifier.horizontalScroll(rememberScrollState())) { buttons() }
                     }
                 } else {
                     Column(
@@ -617,7 +646,7 @@ private fun ModularBubbleSlot(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         gripIcon()
-                        buttons()
+                        Column(Modifier.verticalScroll(rememberScrollState())) { buttons() }
                     }
                 }
             }
@@ -785,6 +814,74 @@ private fun ModularBubbleSlot(
                         ) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Página siguiente")
                         }
+                    }
+                }
+            }
+
+            ReaderModuleId.NARRATION -> {
+                if (isHorizontal) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        gripIcon()
+                        IconButton(onClick = callbacks.onTtsStop, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Cerrar TTS", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsPrevious, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Frase anterior", modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsPrevWord, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Palabra anterior", modifier = Modifier.size(22.dp))
+                        }
+                        FilledIconButton(onClick = callbacks.onTtsTogglePlay, modifier = Modifier.size(38.dp)) {
+                            Icon(
+                                imageVector = if (isTtsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isTtsPlaying) "Pausar" else "Reproducir"
+                            )
+                        }
+                        IconButton(onClick = callbacks.onTtsNextWord, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Palabra siguiente", modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsNext, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Frase siguiente", modifier = Modifier.size(20.dp))
+                        }
+                        TtsSleepTimerButton(
+                            sleepTimerMinutes = ttsSleepTimerMinutes,
+                            onSelectSleepTimer = callbacks.onTtsSleepTimer
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        gripIcon()
+                        IconButton(onClick = callbacks.onTtsStop, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Cerrar TTS", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsPrevious, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Frase anterior", modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsPrevWord, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Palabra anterior", modifier = Modifier.size(22.dp))
+                        }
+                        FilledIconButton(onClick = callbacks.onTtsTogglePlay, modifier = Modifier.size(38.dp)) {
+                            Icon(
+                                imageVector = if (isTtsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isTtsPlaying) "Pausar" else "Reproducir"
+                            )
+                        }
+                        IconButton(onClick = callbacks.onTtsNextWord, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Palabra siguiente", modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = callbacks.onTtsNext, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Frase siguiente", modifier = Modifier.size(20.dp))
+                        }
+                        TtsSleepTimerButton(
+                            sleepTimerMinutes = ttsSleepTimerMinutes,
+                            onSelectSleepTimer = callbacks.onTtsSleepTimer
+                        )
                     }
                 }
             }

@@ -81,6 +81,8 @@ data class ReaderUiState(
     val isTtsActive: Boolean = false,
     val isTtsPlaying: Boolean = false,
     val ttsSleepTimerMinutes: Int? = null,
+    val ttsPage: Int = -1,
+    val ttsWord: Int = -1,
     val ttsText: String = "",
     val searchResults: List<SearchResult> = emptyList(),
     val isSearching: Boolean = false,
@@ -319,6 +321,7 @@ class ReaderViewModel(
                     it.copy(
                         isTtsPlaying = isPlaying,
                         isTtsActive = active,
+                        ttsWord = if (active) it.ttsWord else -1,
                         ttsSleepTimerMinutes = if (active) it.ttsSleepTimerMinutes else null
                     )
                 }
@@ -326,7 +329,18 @@ class ReaderViewModel(
             onError = { message -> _uiState.update { it.copy(error = message) } },
             initialSpeechRate = preferences.ttsSpeechRate.value,
             initialOnlineTtsEnabled = preferences.useNeuralTtsOnline.value,
-            initialVoice = preferences.phononVoice.value
+            initialVoice = preferences.phononVoice.value,
+            onWord = { offset ->
+                if (fragmentOffset >= 0) _uiState.update { it.copy(ttsWord = fragmentOffset + offset) }
+            },
+            onPageEnd = {
+                val more = spokenPage < finalPage
+                if (more) {
+                    _uiState.update { it.copy(ttsWord = -1) }
+                    narratePage(spokenPage + 1, null, true)
+                }
+                more
+            }
         )
     }
     private val naturalTtsPlayer: NaturalTtsPlayer by naturalTtsPlayerDelegate
@@ -1454,6 +1468,10 @@ class ReaderViewModel(
         preferences.updateReaderLayout(preferences.readerLayout.value.moveModule(id, edge, edgeOffset))
     }
 
+    fun setReadAloudVisible(visible: Boolean) {
+        preferences.updateReaderLayout(preferences.readerLayout.value.copy(showReadAloud = visible))
+    }
+
     fun setReaderModuleEnabled(id: ReaderModuleId, enabled: Boolean) {
         preferences.updateReaderLayout(preferences.readerLayout.value.setEnabled(id, enabled))
     }
@@ -1661,41 +1679,132 @@ class ReaderViewModel(
         }
     }
 
-    fun startTts(customText: String? = null) {
-        val currentEngine = engine ?: return
-        val page = _uiState.value.currentPage
-        val recognizedText = _uiState.value.pageText[page]?.layout?.text.orEmpty()
-        ttsStartJob?.cancel()
-        ttsStartJob = viewModelScope.launch {
-            try {
-                val textToRead = if (!customText.isNullOrBlank()) customText else {
-                    val nativeText = withContext(Dispatchers.IO) {
-                        val speechContext = currentCoroutineContext()
-                        synchronized(currentEngine) {
-                            speechContext.ensureActive()
-                            currentEngine.getPageText(page)
-                        }
-                    }
-                    nativeText.ifBlank { recognizedText }
-                }
+    private var spokenPage = -1
+    private var finalPage = -1
+    private var fragmentOffset = 0
+    private var narrationCover: Bitmap? = null
+
+    internal suspend fun linkExisting(item: org.readera.openreadera.tts.ExistingReading): org.readera.openreadera.tts.ReadingExport {
+        val doc = requireNotNull(engine)
+        val pages = withContext(Dispatchers.IO) {
+            (item.first..item.last).mapNotNull { page ->
                 ensureActive()
-                if (textToRead.isBlank()) {
-                    _uiState.update { it.copy(error = "No hay texto disponible para leer. Espera al reconocimiento de la página o selecciona un fragmento.") }
-                    return@launch
+                check(engine === doc)
+                val text = synchronized(doc) { doc.getPageText(page) }
+                if (text.isBlank()) null else page to text
+            }
+        }
+        return org.readera.openreadera.tts.ReadingExport(File(context.cacheDir,"eleven"), pages, linkedTitle = item.title)
+    }
+
+    internal suspend fun exportNarration(first: Int, last: Int, selection: String?): org.readera.openreadera.tts.ReadingExport {
+        val state = _uiState.value
+        val doc = requireNotNull(engine)
+        require(first in 0..last && last < state.totalPages)
+        val source = assistantDocument(doc, state.totalPages)
+        val dir = File(context.cacheDir, "eleven")
+        return withContext(Dispatchers.IO) {
+            dir.mkdirs()
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000L }?.forEach { it.delete() }
+            val title = state.book?.title.orEmpty().filter { it.isLetterOrDigit() || it == ' ' }.take(50)
+            val range = if (first == last) "p. ${first+1}" else "pp. ${first+1}-${last+1}"
+            val file = File(dir, "$title - $range - ${java.util.UUID.randomUUID().toString().take(8)}.txt")
+            check(file.createNewFile())
+            val pages = mutableListOf<Pair<Int, String>>()
+            try {
+                file.bufferedWriter().use { writer ->
+                    for (page in first..last) {
+                        ensureActive()
+                        check(engine === doc)
+                        val text = selection ?: state.pageText[page]?.layout?.text?.takeIf { it.isNotBlank() }
+                            ?: source.readableText(page)
+                        if (text.isBlank()) continue
+                        if (pages.isNotEmpty()) writer.write("\n\n")
+                        writer.write(text)
+                        pages.add(page to text)
+                        if (selection != null) break
+                    }
                 }
-                _uiState.update {
-                    it.copy(isTtsActive = true, isTtsPlaying = true, ttsText = textToRead, error = null)
-                }
-                naturalTtsPlayer.start(textToRead)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w(TAG, "Unable to prepare speech for page $page", error)
-                _uiState.update { it.copy(error = "No se pudo preparar la lectura de esta página") }
+                check(pages.isNotEmpty())
+                org.readera.openreadera.tts.ReadingExport(file, pages, selection != null)
+            } catch (e: Throwable) {
+                file.delete()
+                throw e
             }
         }
     }
 
+    fun startTts(customText: String? = null, untilPage: Int = _uiState.value.currentPage, remoteSpeaker: String? = null, directVoice: String? = null, pitch: Float = 1f) {
+        val state = _uiState.value
+        if (state.totalPages <= 0) return
+        stopTts()
+        finalPage = untilPage.coerceIn(state.currentPage, state.totalPages - 1)
+        narratePage(state.currentPage, customText, false, remoteSpeaker, directVoice, pitch)
+    }
+
+    private fun narratePage(first: Int, fragment: String?, continuing: Boolean, remoteSpeaker: String? = null, directVoice: String? = null, pitch: Float = 1f) {
+        val doc = engine ?: return
+        ttsStartJob = viewModelScope.launch {
+            if (continuing) kotlinx.coroutines.yield()
+            try {
+                for (page in first..finalPage) {
+                    ensureActive()
+                    val state = _uiState.value
+                    val text = state.pageText[page]?.layout?.text?.takeIf { it.isNotBlank() }
+                        ?: withContext(Dispatchers.IO) {
+                            synchronized(doc) { doc.getPageTextLayout(page).text }
+                        }.ifBlank { assistantDocument(doc, state.totalPages).readableText(page) }
+                    val speech = fragment?.takeIf { it.isNotBlank() } ?: text
+                    if (speech.isBlank()) continue
+                    if (!continuing) narrationCover = withContext(Dispatchers.IO) {
+                        state.book?.coverPath?.let { path ->
+                            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                            android.graphics.BitmapFactory.decodeFile(path, options)
+                        }
+                    }
+                    ensureActive()
+                    if (engine !== doc || continuing && !naturalTtsPlayer.isActiveForPlayback) return@launch
+                    spokenPage = page
+                    fragmentOffset = text.indexOf(speech)
+                    if (state.currentPage != page) goToPage(page)
+                    _uiState.update { it.copy(ttsPage = page, ttsWord = -1, error = null) }
+                    naturalTtsPlayer.metadata(state.book?.title ?: "Axiom", state.book?.author.orEmpty(), page, narrationCover)
+                    naturalTtsPlayer.narrationPage = page
+                    naturalTtsPlayer.start(speech, continuing = continuing, remoteSpeaker = remoteSpeaker, directVoice = directVoice, pitch = pitch)
+                    if (directVoice != null && fragment == null) {
+                        val limit = finalPage
+                        naturalTtsPlayer.readAhead = next@{ previous ->
+                            for (target in previous+1..limit) {
+                                currentCoroutineContext().ensureActive()
+                                check(engine === doc)
+                                val content = withContext(Dispatchers.IO) {
+                                    synchronized(doc) { doc.getPageTextLayout(target).text }
+                                }.ifBlank { assistantDocument(doc, state.totalPages).readableText(target) }
+                                if (content.isNotBlank()) return@next org.readera.openreadera.tts.SpokenPage(target, content)
+                            }
+                            null
+                        }
+                        naturalTtsPlayer.onSpokenPage = { target ->
+                            spokenPage = target
+                            fragmentOffset = 0
+                            goToPage(target)
+                            _uiState.update { it.copy(ttsPage = target, ttsWord = -1) }
+                            naturalTtsPlayer.metadata(state.book?.title ?: "Axiom", state.book?.author.orEmpty(), target, narrationCover)
+                        }
+                    }
+                    return@launch
+                }
+                stopTts()
+                if (!continuing) _uiState.update { it.copy(error = "No hay texto para leer en estas páginas.") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to prepare speech", error)
+                stopTts()
+                _uiState.update { it.copy(error = "No se pudo preparar la lectura de esta página") }
+            }
+        }
+    }
 
     fun setTtsSleepTimer(minutes: Int?) {
         if (minutes == null) {
@@ -1730,6 +1839,14 @@ class ReaderViewModel(
 
     fun previousTtsSentence() {
         naturalTtsPlayer.previousSentence()
+    }
+
+    fun stepTtsWord(delta: Int) {
+        naturalTtsPlayer.stepWord(delta)
+    }
+
+    fun seekTtsToOffset(textOffset: Int) {
+        if (fragmentOffset >= 0) naturalTtsPlayer.seekToOffset(textOffset - fragmentOffset)
     }
 
     val assistant: AiAssistantController by lazy(LazyThreadSafetyMode.NONE) {

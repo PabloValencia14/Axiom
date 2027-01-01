@@ -18,7 +18,8 @@ enum class ReaderModuleId(val label: String, val shortLabel: String) {
     HEADER("Título y volver", "Título"),
     ACTIONS("Acciones rápidas", "Acciones"),
     PROGRESS("Progreso y páginas", "Progreso"),
-    QUICK_TOOLS("Herramientas rápidas", "Herramientas")
+    QUICK_TOOLS("Herramientas rápidas", "Herramientas"),
+    NARRATION("Narración", "Narración")
 }
 
 data class ReaderModuleState(
@@ -32,7 +33,8 @@ data class ReaderModuleState(
 
 /** Persistent modular reader layout defining which bubbles are active, their edge, and their slide position. */
 data class ReaderLayoutConfig(
-    val modules: List<ReaderModuleState> = defaultModules()
+    val modules: List<ReaderModuleState> = defaultModules(),
+    val showReadAloud: Boolean = true
 ) {
     fun stateFor(id: ReaderModuleId): ReaderModuleState =
         modules.firstOrNull { it.id == id }
@@ -68,7 +70,8 @@ data class ReaderLayoutConfig(
 
     fun serialize(): String = modules.joinToString(";") { m ->
         val off = String.format(Locale.US, "%.3f", m.edgeOffset.coerceIn(0f, 1f))
-        "${m.id.name}:${m.edge.name}:${if (m.enabled) 1 else 0}:${m.order}:$off"
+        val visibility = if (m.id == ReaderModuleId.ACTIONS && !showReadAloud) ":0" else ""
+        "${m.id.name}:${m.edge.name}:${if (m.enabled) 1 else 0}:${m.order}:$off$visibility"
     }
 
     companion object {
@@ -76,7 +79,8 @@ data class ReaderLayoutConfig(
             ReaderModuleState(ReaderModuleId.HEADER, DockEdge.TOP, enabled = true, order = 0, edgeOffset = 0.5f),
             ReaderModuleState(ReaderModuleId.ACTIONS, DockEdge.TOP, enabled = true, order = 1, edgeOffset = 0.5f),
             ReaderModuleState(ReaderModuleId.PROGRESS, DockEdge.BOTTOM, enabled = true, order = 0, edgeOffset = 0.5f),
-            ReaderModuleState(ReaderModuleId.QUICK_TOOLS, DockEdge.BOTTOM, enabled = true, order = 1, edgeOffset = 0.5f)
+            ReaderModuleState(ReaderModuleId.QUICK_TOOLS, DockEdge.BOTTOM, enabled = true, order = 1, edgeOffset = 0.5f),
+            ReaderModuleState(ReaderModuleId.NARRATION, DockEdge.BOTTOM, enabled = true, order = 2, edgeOffset = 0.5f)
         )
 
         fun default(): ReaderLayoutConfig = ReaderLayoutConfig(defaultModules())
@@ -84,11 +88,13 @@ data class ReaderLayoutConfig(
         fun deserialize(raw: String?): ReaderLayoutConfig {
             if (raw.isNullOrBlank()) return default()
             val byId = defaultModules().associateBy { it.id }.toMutableMap()
+            var showReadAloud = true
             raw.split(';').forEach { entry ->
                 val parts = entry.split(':')
                 if (parts.size < 4) return@forEach
                 val id = runCatching { ReaderModuleId.valueOf(parts[0]) }.getOrNull() ?: return@forEach
                 val edge = runCatching { DockEdge.valueOf(parts[1]) }.getOrNull() ?: return@forEach
+                if (id == ReaderModuleId.ACTIONS) showReadAloud = parts.getOrNull(5) != "0"
                 val enabled = parts[2] == "1"
                 val order = parts[3].toIntOrNull() ?: byId[id]?.order ?: 0
                 val edgeOffset = parts.getOrNull(4)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
@@ -100,7 +106,7 @@ data class ReaderLayoutConfig(
                     edgeOffset = edgeOffset
                 )
             }
-            return ReaderLayoutConfig(ReaderModuleId.entries.map { byId.getValue(it) })
+            return ReaderLayoutConfig(ReaderModuleId.entries.map { byId.getValue(it) }, showReadAloud)
         }
     }
 }

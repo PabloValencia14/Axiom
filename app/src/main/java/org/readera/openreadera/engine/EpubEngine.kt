@@ -53,6 +53,7 @@ class EpubEngine : DocumentEngine {
     private var bookAuthor: String = ""
     private val chapters = mutableListOf<Chapter>()
     private val pages = mutableListOf<EpubPage>()
+    private val targets = mutableListOf<Triple<ChapterLink,Int,Int>>()
     private val outlineItems = mutableListOf<OutlineItem>()
     private val chapterBitmaps = mutableListOf<Bitmap>()
     private var totalImageBytes = 0L
@@ -183,9 +184,29 @@ class EpubEngine : DocumentEngine {
             chapterIndex++
         }
 
-        // Also build outline items from chapters
-        chapters.forEachIndexed { idx, chapter ->
-            outlineItems.add(OutlineItem(title = chapter.title.ifBlank { "Capítulo ${idx + 1}" }, page = idx, level = 0))
+        targets.clear()
+        val manifest = org.jsoup.Jsoup.parse(opfXml, "", org.jsoup.parser.Parser.xmlParser()).select("manifest item")
+        val sources = listOfNotNull(
+            manifest.firstOrNull { "nav" in it.attr("properties").split(' ') },
+            manifest.firstOrNull { it.attr("media-type") == "application/x-dtbncx+xml" }
+        )
+        val byPath = chapters.withIndex().associate { it.value.href to it.index }
+        for (source in sources) {
+            val path = resolveZipPath(opfDir, source.attr("href"))
+            val entry = zip.getEntry(path) ?: continue
+            val links = runCatching { epubLinks(budget.readText(zip,entry)) }.getOrNull() ?: continue
+            val base = path.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+            val cursors = mutableMapOf<Int,Int>()
+            for (link in links) {
+                val href = link.href.substringBefore('#')
+                val index = byPath[if (href.isEmpty()) path else resolveZipPath(base,href)] ?: continue
+                val chapter = chapters[index]
+                val start = if ('#' in link.href) chapter.cleanText.indexOf(link.title, cursors[index] ?: 0, true) else 0
+                val offset = start.coerceAtLeast(0)
+                if (start >= 0) cursors[index] = offset + link.title.length
+                targets.add(Triple(link,index,offset))
+            }
+            if (targets.isNotEmpty()) break
         }
     }
 
@@ -422,13 +443,16 @@ class EpubEngine : DocumentEngine {
                     .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
                     .build()
 
+                val boundaries = (if (targets.isEmpty()) textChapters(text).map { it.first }
+                    else targets.filter { it.second == chIdx }.map { it.third })
+                    .filter { it > 0 }.map { fullLayout.getLineForOffset(it) }.toSet()
                 val totalLines = fullLayout.lineCount
                 var currentLine = 0
 
                 while (currentLine < totalLines) {
                     val lineTop = fullLayout.getLineTop(currentLine)
                     var lastLine = currentLine
-                    while (lastLine + 1 < totalLines && (fullLayout.getLineBottom(lastLine + 1) - lineTop) <= availableHeight) {
+                    while (lastLine + 1 < totalLines && lastLine + 1 !in boundaries && (fullLayout.getLineBottom(lastLine + 1) - lineTop) <= availableHeight) {
                         lastLine++
                     }
                     val startChar = fullLayout.getLineStart(currentLine)
@@ -455,11 +479,23 @@ class EpubEngine : DocumentEngine {
 
         // Adjust outline items to point to actual first page of each chapter
         outlineItems.clear()
-        for ((chIdx, chapter) in chapters.withIndex()) {
-            val firstPage = pages.indexOfFirst { it.chapterIndex == chIdx }
-            val page = if (firstPage >= 0) firstPage else 0
-            outlineItems.add(OutlineItem(title = chapter.title.ifBlank { "Capítulo ${chIdx + 1}" }, page = page, level = 0))
+        val pageGroups = pages.indices.groupBy { pages[it].chapterIndex }
+        for ((link, index, offset) in targets) {
+            val group = pageGroups[index] ?: continue
+            val page = group.lastOrNull { pages[it].startOffset <= offset } ?: group.first()
+            outlineItems.add(OutlineItem(link.title, page, link.depth))
         }
+        if (outlineItems.isEmpty()) {
+            for ((index, chapter) in chapters.withIndex()) {
+                val group = pageGroups[index] ?: continue
+                val headings = textChapters(chapter.cleanText)
+                if (headings.isEmpty() && chapter.title.isNotBlank()) outlineItems.add(OutlineItem(chapter.title, group.first()))
+                for ((offset,title) in headings) {
+                    outlineItems.add(OutlineItem(title,group.lastOrNull { pages[it].startOffset <= offset } ?: group.first()))
+                }
+            }
+        }
+        outlineItems.sortBy { it.page }
     }
 
     private fun pageText(page: EpubPage): String {
@@ -729,6 +765,7 @@ class EpubEngine : DocumentEngine {
         bookAuthor = ""
         layoutCache.evictAll()
         textLayoutCache.evictAll()
+        targets.clear()
         chapters.clear()
         pages.clear()
         outlineItems.clear()

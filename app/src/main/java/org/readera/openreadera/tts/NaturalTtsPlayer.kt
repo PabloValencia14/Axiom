@@ -24,7 +24,9 @@ class NaturalTtsPlayer(
     private val onError: (message: String) -> Unit,
     initialSpeechRate: Float = 1.0f,
     initialOnlineTtsEnabled: Boolean = false,
-    initialVoice: String? = null
+    initialVoice: String? = null,
+    private val onWord: (Int) -> Unit = {},
+    private val onPageEnd: () -> Boolean = { false }
 ) : TextToSpeech.OnInitListener {
     @Volatile private var onlineTtsEnabled = initialOnlineTtsEnabled
     @Volatile private var activeCall: okhttp3.Call? = null
@@ -59,6 +61,17 @@ class NaturalTtsPlayer(
         }
     }
 
+    internal var readAhead: suspend (Int) -> SpokenPage? = { null }
+    internal var onSpokenPage: (Int) -> Unit = {}
+    internal var narrationPage = 0
+    private var eleven: ElevenSpeech? = null
+    private var elevenVoice = ""
+    private var elevenPitch = 1f
+    private var elevenOffset = 0
+    private var wordOffset = 0
+    private var speechStartOffset = 0
+    private var pageText = ""
+    private var laptop: LaptopNarrator? = null
     private var phonon: PhononPlayback? = null
     private var selectedVoice = initialVoice
 
@@ -67,6 +80,7 @@ class NaturalTtsPlayer(
         selectedVoice = id
         phononFailed = false
         if (!isActive) return
+        cueJob?.cancel()
         playJob?.cancel()
         phonon?.close()
         phonon = null
@@ -94,6 +108,37 @@ class NaturalTtsPlayer(
 
     private var sentences = listOf<String>()
     private var currentIndex = 0
+    private var offsets = emptyList<Int>()
+    private var notificationStarted = false
+    private var cueJob: Job? = null
+    private var loadingPage = false
+    private var generation = 0
+    private val service get() = android.content.Intent(context, NarrationService::class.java)
+
+    fun metadata(title: String, author: String, page: Int, cover: android.graphics.Bitmap?) {
+        val m = android.media.MediaMetadata
+            .Builder().putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "$author · Pág. ${page + 1}")
+        if (cover != null) m.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, cover)
+        mediaSession?.setMetadata(m.build())
+    }
+
+    private fun finishPage() {
+        cueJob?.cancel()
+        phonon = null
+        mediaPlayer?.release()
+        mediaPlayer = null
+        usingSystemTts = false
+        loadingPage = true
+        if (!onPageEnd()) stop()
+    }
+
+    private fun mark(index: Int, offset: Int) {
+        if (isActive && index == currentIndex) {
+            wordOffset = offset.coerceAtLeast(0)
+            offsets.getOrNull(index)?.let { onWord(it + wordOffset) }
+        }
+    }
     private var phononFailed = false
     private var isPaused = false
     private var usingSystemTts = false
@@ -105,6 +150,7 @@ class NaturalTtsPlayer(
 
     fun setSpeechRate(rate: Float) {
         speechRate = if (rate.isFinite()) rate.coerceIn(0.5f, 2.0f) else 1.0f
+        eleven?.rate(speechRate)
         phonon?.rate(speechRate)
         systemTts?.setSpeechRate(speechRate)
         mediaPlayer?.let { player ->
@@ -182,6 +228,14 @@ class NaturalTtsPlayer(
                     .build()
             )
             session.isActive = !stopped
+            if (stopped && notificationStarted) {
+                context.stopService(service)
+                notificationStarted = false
+            } else if (playing && !notificationStarted) {
+                androidx.core.content.ContextCompat.startForegroundService(context,
+                    service.putExtra("token", session.sessionToken))
+                notificationStarted = true
+            }
         }
     }
 
@@ -201,9 +255,14 @@ class NaturalTtsPlayer(
             systemTts?.setSpeechRate(speechRate)
             systemTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    playerScope.launch {
+                        if (usingSystemTts && !isPaused && utteranceId == utterance()) mark(currentIndex, speechStartOffset + start)
+                    }
+                }
                 override fun onDone(utteranceId: String?) {
                     playerScope.launch {
-                        if (usingSystemTts && isActive && !isPaused && utteranceId == "readera_chunk_$currentIndex") {
+                        if (usingSystemTts && isActive && !isPaused && utteranceId == utterance()) {
                             currentIndex++
                             playCurrentSentence()
                         }
@@ -215,7 +274,7 @@ class NaturalTtsPlayer(
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
                     playerScope.launch {
-                        if (usingSystemTts && isActive && !isPaused && utteranceId == "readera_chunk_$currentIndex") {
+                        if (usingSystemTts && isActive && !isPaused && utteranceId == utterance()) {
                             currentIndex++
                             playCurrentSentence()
                         }
@@ -229,8 +288,23 @@ class NaturalTtsPlayer(
         }
     }
 
-    fun start(fullText: String, startSentenceIndex: Int = 0) {
-        stop()
+    private fun utterance() = "readera_${generation}_$currentIndex"
+
+    fun start(fullText: String, startSentenceIndex: Int = 0, continuing: Boolean = false, remoteSpeaker: String? = null, directVoice: String? = null, pitch: Float = 1f) {
+        if (!continuing) {
+            stop()
+            if (directVoice != null) {
+                eleven = ElevenSpeech(context)
+                elevenVoice = directVoice
+                elevenPitch = pitch
+            } else if (remoteSpeaker != null) laptop = LaptopNarrator(context.applicationContext, remoteSpeaker)
+        }
+        elevenOffset = 0
+        wordOffset = 0
+        speechStartOffset = 0
+        pageText = fullText
+        loadingPage = false
+        generation++
         val split = splitIntoSentences(fullText)
         if (split.isEmpty()) {
             onError("No hay texto para reproducir.")
@@ -239,10 +313,17 @@ class NaturalTtsPlayer(
 
         activeLocale = manualLocaleOverride ?: detectLocale(fullText.take(1500))
         applySystemTtsLocale(activeLocale)
+        var cursor = 0
+        offsets = split.map { sentence ->
+            val start = fullText.indexOf(sentence, cursor).coerceAtLeast(cursor)
+            cursor = start + sentence.length
+            start
+        }
         sentences = split
         currentIndex = startSentenceIndex.coerceIn(0, sentences.size - 1)
-        isPaused = false
+        if (!continuing) isPaused = false
         isActive = true
+        if (isPaused) return
 
         playCurrentSentence()
     }
@@ -251,44 +332,98 @@ class NaturalTtsPlayer(
         return text
             .split(Regex("""(?<=[.!?])\s+|\n+"""))
             .map { it.trim() }
-            .filter { it.length > 1 }
+            .filter { it.isNotBlank() }
     }
 
     private fun playCurrentSentence() {
         if (currentIndex >= sentences.size) {
-            stop()
+            finishPage()
             return
         }
 
+        cueJob?.cancel()
         val sentence = sentences[currentIndex]
         onSentenceChanged(currentIndex, sentence)
-        onStateChanged(true)
-        updateMediaSessionState(playing = true)
+        onStateChanged(!isPaused)
+        updateMediaSessionState(playing = !isPaused)
 
         playJob?.cancel()
         phonon?.close()
         phonon = null
-        val voice = selectedVoice
-        if (voice != null && voice in PhononPack.voices && !phononFailed) {
+        eleven?.let { engine ->
             usingSystemTts = false
-            pendingSystemTtsText = null
-            val playback = PhononPlayback()
-            phonon = playback
-            playback.rate(speechRate)
-            if (isPaused) playback.pause()
+            if (isPaused) return
+            val baseOffset = (offsets.getOrNull(currentIndex) ?: 0) + elevenOffset.coerceIn(0, (sentence.length - 1).coerceAtLeast(0))
+            val safeBase = baseOffset.coerceIn(0, (pageText.length - 1).coerceAtLeast(0))
+            val serial = ++generation
             playJob = playerScope.launch {
                 try {
-                    playback.play(PhononPack.dir(context), voice, sentences, currentIndex) { index ->
-                        currentIndex = index
-                        onSentenceChanged(index, sentences[index])
+                    engine.play(SpokenPage(narrationPage, pageText), safeBase, elevenVoice,
+                        speechRate, elevenPitch, readAhead) { source, at ->
+                        if (generation == serial && !isPaused) {
+                            if (source.page != narrationPage) {
+                                narrationPage = source.page
+                                pageText = source.text
+                                sentences = splitIntoSentences(pageText)
+                                var cursor = 0
+                                offsets = sentences.map {
+                                    val index = pageText.indexOf(it, cursor)
+                                    cursor = index + it.length
+                                    index
+                                }
+                                currentIndex = -1
+                                onSpokenPage(source.page)
+                            }
+                            val (index, word) = seekWordTarget(offsets, sentences, at)
+                            if (index != currentIndex) {
+                                currentIndex = index
+                                onSentenceChanged(index, sentences[index])
+                            }
+                            elevenOffset = word
+                            mark(index, word)
+                        }
                     }
                     ensureActive()
                     stop()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: Exception) {
+                    stop()
+                    onError("ElevenReader no pudo narrar. Comprueba la conexión y tu sesión, o usa Importar.")
+                }
+            }
+            return
+        }
+        val voice = selectedVoice
+        if (laptop != null || (voice != null && voice in PhononPack.voices && !phononFailed)) {
+            usingSystemTts = false
+            pendingSystemTtsText = null
+            val playback = PhononPlayback(laptop, ::mark)
+            phonon = playback
+            playback.rate(speechRate)
+            if (isPaused) playback.pause()
+            val start = wordOffset.coerceIn(0, sentence.lastIndex)
+            speechStartOffset = start
+            playJob = playerScope.launch {
+                try {
+                    playback.play(PhononPack.dir(context), voice.orEmpty(), sentences, currentIndex, start) { index ->
+                        currentIndex = index
+                        wordOffset = 0
+                        speechStartOffset = 0
+                        onSentenceChanged(index, sentences[index])
+                    }
+                    ensureActive()
+                    finishPage()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     ensureActive()
                     if (e !is Exception && e !is LinkageError) throw e
+                    if (laptop != null) {
+                        stop()
+                        onError("No se pudo continuar con el portátil. Comprueba Tailscale y que el equipo esté encendido.")
+                        return@launch
+                    }
                     Log.e(TAG, "Phonon unavailable", e)
                     phononFailed = true
                     phonon = null
@@ -297,6 +432,7 @@ class NaturalTtsPlayer(
             }
             return
         }
+        if (isPaused) return
         if (!onlineTtsEnabled || voice != null) {
             playSystemTts(sentence)
             return
@@ -371,6 +507,16 @@ class NaturalTtsPlayer(
                     true
                 }
                 start()
+                val player = this
+                val index = currentIndex
+                val cues = wordCues(sentences[index], duration.toLong())
+                cueJob?.cancel()
+                cueJob = playerScope.launch {
+                    for ((ms, offset) in cues) {
+                        while (isPaused || player.currentPosition < ms) delay(30)
+                        mark(index, offset)
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error playing audio file", e)
@@ -379,22 +525,26 @@ class NaturalTtsPlayer(
     }
 
     private fun playSystemTts(text: String) {
-        if (text.isBlank()) return
+        val start = wordOffset.coerceIn(0, (text.length - 1).coerceAtLeast(0))
+        val spoken = if (start > 0) text.substring(start) else text
+        if (spoken.isBlank()) return
         if (!isSystemTtsReady) {
-            pendingSystemTtsText = text
+            pendingSystemTtsText = spoken
             usingSystemTts = true
             return
         }
 
+        speechStartOffset = start
         usingSystemTts = true
         applySystemTtsLocale(activeLocale)
         systemTts?.setSpeechRate(speechRate)
-        systemTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "readera_chunk_$currentIndex")
+        systemTts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, utterance())
         playJob?.cancel()
     }
 
     fun pause() {
         isPaused = true
+        eleven?.pause()
         phonon?.pause()
         pendingSystemTtsText = null
         mediaPlayer?.let {
@@ -406,7 +556,19 @@ class NaturalTtsPlayer(
     }
 
     fun resume() {
+        if (!isActive || !isPaused) return
         isPaused = false
+        if (loadingPage) {
+            updateMediaSessionState(playing = true)
+            onStateChanged(true)
+            return
+        }
+        if (eleven != null && playJob?.isActive == true) {
+            eleven?.resume()
+            updateMediaSessionState(playing = true)
+            onStateChanged(true)
+            return
+        }
         phonon?.let {
             it.resume()
             updateMediaSessionState(playing = true)
@@ -422,8 +584,45 @@ class NaturalTtsPlayer(
         playCurrentSentence()
     }
 
+    fun stepWord(delta: Int) {
+        if (!isActive || loadingPage || sentences.isEmpty()) return
+        val (nextIndex, nextOffset) = stepWordOffset(sentences, currentIndex, wordOffset, delta)
+        jumpTo(nextIndex, nextOffset)
+    }
+
+    fun seekToOffset(textOffset: Int) {
+        if (!isActive || loadingPage || sentences.isEmpty()) return
+        val (nextIndex, nextOffset) = seekWordTarget(offsets, sentences, textOffset)
+        jumpTo(nextIndex, nextOffset)
+    }
+
+    private fun jumpTo(index: Int, offset: Int) {
+        val safeIndex = index.coerceIn(0, sentences.lastIndex)
+        val safeOffset = offset.coerceIn(0, (sentences[safeIndex].length - 1).coerceAtLeast(0))
+        generation++
+        cueJob?.cancel()
+        playJob?.cancel()
+        eleven?.stop()
+        phonon?.close()
+        phonon = null
+        mediaPlayer?.stop()
+        systemTts?.stop()
+        currentIndex = safeIndex
+        wordOffset = safeOffset
+        elevenOffset = safeOffset
+        speechStartOffset = safeOffset
+        onSentenceChanged(currentIndex, sentences[currentIndex])
+        mark(currentIndex, safeOffset)
+        if (!isPaused) playCurrentSentence()
+    }
+
     fun nextSentence() {
+        if (!isActive || loadingPage) return
         if (currentIndex < sentences.size - 1) {
+            elevenOffset = 0
+            wordOffset = 0
+            speechStartOffset = 0
+            eleven?.stop()
             mediaPlayer?.stop()
             systemTts?.stop()
             currentIndex++
@@ -432,7 +631,12 @@ class NaturalTtsPlayer(
     }
 
     fun previousSentence() {
+        if (!isActive || loadingPage) return
         if (currentIndex > 0) {
+            elevenOffset = 0
+            wordOffset = 0
+            speechStartOffset = 0
+            eleven?.stop()
             mediaPlayer?.stop()
             systemTts?.stop()
             currentIndex--
@@ -441,6 +645,15 @@ class NaturalTtsPlayer(
     }
 
     fun stop() {
+        readAhead = { null }
+        onSpokenPage = {}
+        eleven?.close()
+        eleven = null
+        laptop?.close()
+        laptop = null
+        loadingPage = false
+        cueJob?.cancel()
+        generation++
         phononFailed = false
         phonon?.close()
         phonon = null

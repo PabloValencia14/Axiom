@@ -224,6 +224,8 @@ fun PageTextSelectionOverlay(
     selection: PageTextSelection?,
     onSelectionChanged: (PageTextSelection?) -> Unit,
     highlights: List<DrawingStroke> = emptyList(),
+    spokenOffset: Int = -1,
+    onSpokenWordTapped: ((Int) -> Unit)? = null,
     onHighlightTapped: ((DrawingStroke) -> Unit)? = null
 ) {
     if (!enabled) return
@@ -238,6 +240,7 @@ fun PageTextSelectionOverlay(
     val currentCallback by rememberUpdatedState(onSelectionChanged)
     val currentHighlights by rememberUpdatedState(highlights)
     val currentHighlightTap by rememberUpdatedState(onHighlightTapped)
+    val currentSpokenWordTap by rememberUpdatedState(onSpokenWordTapped)
     val currentZoom by rememberUpdatedState(zoomScale)
 
     val activeSelection = selection?.takeIf { it.page == page }
@@ -380,6 +383,17 @@ fun PageTextSelectionOverlay(
                             } else null
                             if (hit != null) {
                                 tapCallback(hit)
+                                return@awaitEachGesture
+                            }
+                        }
+                        val wordTap = currentSpokenWordTap
+                        if (wordTap != null && layout != null) {
+                            val norm = toNorm(startPos)
+                            val wordIdx = if (norm != null) {
+                                PageTextSelectionMath.findWordIndex(layout, norm.first, norm.second)
+                            } else null
+                            if (wordIdx != null) {
+                                wordTap(layout.words[wordIdx].startUtf16)
                             }
                         }
                         return@awaitEachGesture
@@ -421,6 +435,18 @@ fun PageTextSelectionOverlay(
                 }
             }
     ) {
+        if (spokenOffset >= 0) {
+            val rect = PageDrawingGeometry.fitRect(size.width, size.height, pageAspectRatio)
+            pageTextLayout?.words?.firstOrNull {
+                spokenOffset >= it.startUtf16 && spokenOffset < it.endUtf16
+            }?.bounds?.let { bounds ->
+                drawRect(
+                    androidx.compose.ui.graphics.Color(0x88FFB300),
+                    Offset(rect.left + bounds.left * rect.width, rect.top + bounds.top * rect.height),
+                    Size(bounds.width() * rect.width, bounds.height() * rect.height)
+                )
+            }
+        }
         if (activeSelection == null || lineRects.isEmpty() || pageTextLayout == null) return@Canvas
         val fit = PageDrawingGeometry.fitRect(size.width, size.height, pageAspectRatio)
         if (fit.width <= 1f || fit.height <= 1f) return@Canvas

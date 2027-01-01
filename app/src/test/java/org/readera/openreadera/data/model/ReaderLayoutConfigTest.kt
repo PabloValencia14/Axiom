@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderLayoutConfigTest {
+    @Test
+    fun readAloudDefaultsOnForExistingLayoutsAndSurvivesMoves() {
+        val old = ReaderLayoutConfig.deserialize("ACTIONS:RIGHT:1:0:0.420")
+        assertTrue(old.showReadAloud)
+        val hidden = old.copy(showReadAloud = false).moveModule(ReaderModuleId.ACTIONS, DockEdge.LEFT)
+        val restored = ReaderLayoutConfig.deserialize(hidden.serialize())
+        assertFalse(restored.showReadAloud)
+        assertEquals(DockEdge.LEFT, restored.stateFor(ReaderModuleId.ACTIONS).edge)
+        assertTrue(ReaderLayoutConfig.deserialize(restored.copy(showReadAloud = true).serialize()).showReadAloud)
+    }
+
 
     @Test
     fun serializeAndDeserializeRoundTripsAllModulesAndEdgeOffsets() {
@@ -21,6 +32,18 @@ class ReaderLayoutConfigTest {
         assertEquals(0.85f, restored.stateFor(ReaderModuleId.QUICK_TOOLS).edgeOffset, 0.002f)
         assertFalse(restored.stateFor(ReaderModuleId.PROGRESS).enabled)
         assertTrue(restored.stateFor(ReaderModuleId.HEADER).enabled)
+    }
+
+    @Test
+    fun narrationBubbleDefaultsBottomAndCanDockWithOtherBubbles() {
+        val legacy = ReaderLayoutConfig.deserialize("ACTIONS:RIGHT:1:0:0.420;PROGRESS:BOTTOM:1:0:0.500")
+        assertEquals(DockEdge.BOTTOM, legacy.stateFor(ReaderModuleId.NARRATION).edge)
+        assertTrue(legacy.stateFor(ReaderModuleId.NARRATION).enabled)
+
+        val dockedRight = legacy.moveModule(ReaderModuleId.NARRATION, DockEdge.RIGHT, 0.72f)
+        val restored = ReaderLayoutConfig.deserialize(dockedRight.serialize())
+        assertEquals(DockEdge.RIGHT, restored.stateFor(ReaderModuleId.NARRATION).edge)
+        assertEquals(0.72f, restored.stateFor(ReaderModuleId.NARRATION).edgeOffset, 0.002f)
     }
 
     @Test

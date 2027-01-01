@@ -82,10 +82,11 @@ android {
         applicationId = "org.readera.openreadera"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.5.18"
+        versionCode = 28
+        versionName = "1.5.19"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (providers.gradleProperty("axiomElevenProbe").orNull == "true")
+            "org.readera.openreadera.ElevenProviderProbe" else "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
             cmake {
@@ -127,6 +128,7 @@ android {
 
     buildTypes {
         release {
+            testProguardFiles("test-proguard-rules.pro")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")

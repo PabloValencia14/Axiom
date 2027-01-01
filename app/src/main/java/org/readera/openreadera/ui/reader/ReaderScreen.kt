@@ -368,6 +368,92 @@ fun ReaderScreen(
     var quoteWithoutText by remember(state.book?.id, state.currentPage, showAddQuoteDialog) { mutableStateOf(false) }
     var showTextSelectorSheet by remember { mutableStateOf(false) }
     var showModulesSheet by remember { mutableStateOf(false) }
+    var narrationDialog by remember { mutableStateOf(false) }
+    var narrationSelection by remember { mutableStateOf<String?>(null) }
+    var external by remember(state.book?.id) { mutableStateOf<org.readera.openreadera.tts.ReadingExport?>(null) }
+    var exportRange by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var externalWord by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    if (exportRange != null) {
+        org.readera.openreadera.ui.reader.components.ElevenTransfer(
+            prepare = { viewModel.exportNarration(exportRange!!.first, exportRange!!.second, narrationSelection) },
+            done = { result ->
+                if (result != null) { viewModel.stopTts(); external = result }
+                exportRange = null
+                narrationSelection = null
+            }
+        )
+    }
+    val linkScope = rememberCoroutineScope()
+    if (narrationDialog) {
+        var existing by remember(state.book?.id) { mutableStateOf<org.readera.openreadera.tts.ExistingReading?>(null) }
+        fun matchMedia(title: String) = org.readera.openreadera.tts.existingReading(
+            state.book?.title.orEmpty(), title.removeSuffix(".txt"), state.outline, state.totalPages)
+        fun activeReading() = org.readera.openreadera.tts.ElevenReader.sessions(context).firstNotNullOfOrNull {
+            it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.let(::matchMedia)
+        }
+        LaunchedEffect(state.book?.id, state.outline) {
+            if (narrationSelection != null) return@LaunchedEffect
+            existing = activeReading()
+            if (existing == null && org.readera.openreadera.tts.ElevenReader.installed(context)) {
+                try {
+                    org.readera.openreadera.tts.ElevenLibrary(context).use { library ->
+                        if (library.open()) existing = library.books().mapNotNull { item ->
+                            matchMedia(item.description.title?.toString().orEmpty())?.copy(mediaId = item.mediaId)
+                        }.firstOrNull { state.currentPage in it.first..it.last || it.first == 0 }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Direct TTS remains available. */ }
+            }
+        }
+        org.readera.openreadera.ui.reader.components.NarrationDialog(
+            state.currentPage, state.totalPages, state.outline,
+            selection = narrationSelection != null,
+            existing = existing?.takeIf { narrationSelection == null },
+            resumeExisting = { item ->
+                narrationDialog = false
+                linkScope.launch {
+                    try {
+                        viewModel.stopTts()
+                        externalWord = null
+                        if (item.mediaId != null) {
+                            org.readera.openreadera.tts.ElevenLibrary(context).use { library ->
+                                check(library.open())
+                                library.play(item.mediaId)
+                                delay(700)
+                            }
+                        } else {
+                            org.readera.openreadera.tts.ElevenReader.sessions(context).first {
+                                it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.removeSuffix(".txt") == item.title
+                            }.transportControls.play()
+                        }
+                        val active = kotlinx.coroutines.withTimeoutOrNull(8000) {
+                            var current = activeReading()
+                            while (current == null) { delay(300); current = activeReading() }
+                            current
+                        } ?: error("No matching active session")
+                        external = viewModel.linkExisting(active)
+                        delay(1200)
+                        org.readera.openreadera.tts.ElevenReader.sessions(context).firstOrNull {
+                            it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.removeSuffix(".txt") == active.title &&
+                                it.playbackState?.state == android.media.session.PlaybackState.STATE_ERROR
+                        }?.transportControls?.play()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        android.widget.Toast.makeText(context,"Abre el capítulo en ElevenReader para volver a vincularlo.",android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            elevenStart = { end -> narrationDialog = false; exportRange = state.currentPage to end },
+            dismiss = { narrationDialog = false; narrationSelection = null },
+            start = { end, speaker, directVoice, pitch ->
+                narrationDialog = false
+                external = null
+                externalWord = null
+                viewModel.startTts(narrationSelection, untilPage = end, remoteSpeaker = speaker, directVoice = directVoice, pitch = pitch)
+                narrationSelection = null
+            }
+        )
+    }
     val readerLayout by viewModel.readerLayout.collectAsState()
     var showReviewDialog by remember { mutableStateOf(false) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
@@ -997,6 +1083,8 @@ fun ReaderScreen(
                                                 onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                             )
                                             PageTextSelectionOverlay(
+                                                spokenOffset = externalWord?.takeIf { it.first == pageIndex }?.second ?: if (state.ttsPage == pageIndex) state.ttsWord else -1,
+                                                onSpokenWordTapped = if (state.isTtsActive && state.ttsPage == pageIndex) ({ offset -> viewModel.seekTtsToOffset(offset) }) else null,
                                                 modifier = Modifier.matchParentSize(),
                                                 page = pageIndex,
                                                 pageAspectRatio = viewModel.getPageAspectRatio(pageIndex),
@@ -1060,6 +1148,8 @@ fun ReaderScreen(
                                         onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                     )
                                     PageTextSelectionOverlay(
+                                        spokenOffset = externalWord?.takeIf { it.first == state.currentPage }?.second ?: if (state.ttsPage == state.currentPage) state.ttsWord else -1,
+                                        onSpokenWordTapped = if (state.isTtsActive && state.ttsPage == state.currentPage) ({ offset -> viewModel.seekTtsToOffset(offset) }) else null,
                                         page = state.currentPage,
                                         pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage),
                                         pageTextLayout = state.pageText[state.currentPage]?.layout,
@@ -1120,6 +1210,8 @@ fun ReaderScreen(
                                             onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                         )
                                         PageTextSelectionOverlay(
+                                            spokenOffset = externalWord?.takeIf { it.first == state.currentPage + 1 }?.second ?: if (state.ttsPage == state.currentPage + 1) state.ttsWord else -1,
+                                            onSpokenWordTapped = if (state.isTtsActive && state.ttsPage == state.currentPage + 1) ({ offset -> viewModel.seekTtsToOffset(offset) }) else null,
                                             page = state.currentPage + 1,
                                             pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage + 1),
                                             pageTextLayout = state.pageText[state.currentPage + 1]?.layout,
@@ -1192,6 +1284,8 @@ fun ReaderScreen(
                                     onRemovedStrokesApplied = viewModel::acknowledgeRemovedInkStrokes,
                                 )
                                 PageTextSelectionOverlay(
+                                    spokenOffset = externalWord?.takeIf { it.first == state.currentPage }?.second ?: if (state.ttsPage == state.currentPage) state.ttsWord else -1,
+                                    onSpokenWordTapped = if (state.isTtsActive && state.ttsPage == state.currentPage) ({ offset -> viewModel.seekTtsToOffset(offset) }) else null,
                                     page = state.currentPage,
                                     pageAspectRatio = viewModel.getPageAspectRatio(state.currentPage),
                                     pageTextLayout = state.pageText[state.currentPage]?.layout,
@@ -1283,7 +1377,7 @@ fun ReaderScreen(
                         showSelectionNoteDialog = true
                     },
                     onPlayTts = { text ->
-                        viewModel.startTts(text)
+                        narrationSelection = text; narrationDialog = true
                     },
                     onCreateQuoteCard = {
                         showSelectionQuoteCardDialog = true
@@ -1392,6 +1486,9 @@ fun ReaderScreen(
                 chapters = state.outline,
                 bookmarkPages = state.bookmarks.map { it.page },
                 notePages = state.quotes.map { it.page },
+                isTtsActive = state.isTtsActive,
+                isTtsPlaying = state.isTtsPlaying,
+                ttsSleepTimerMinutes = state.ttsSleepTimerMinutes,
                 callbacks = ModularReaderCallbacks(
                     onBack = {
                         viewModel.saveProgressNow()
@@ -1402,6 +1499,7 @@ fun ReaderScreen(
                     onOpenSettings = { showSettingsSheet = true },
                     onToggleBookmark = { viewModel.toggleBookmark() },
                     onOpenToc = { showTocSheet = true },
+                    onReadAloud = if (readerLayout.showReadAloud) ({ narrationDialog = true }) else null,
                     onOpenModulesSheet = { showModulesSheet = true },
                     onOpenMore = { showSettingsSheet = true },
                     onPageChange = { if (!state.writingMode || !navigationIsStylus[0]) viewModel.goToPage(it) },
@@ -1418,7 +1516,16 @@ fun ReaderScreen(
                     onToggleMovementLock = { movementLocked = !movementLocked },
                     onToggleWritingMode = { viewModel.setWritingMode(!state.writingMode) },
                     onMoveModule = { id, edge, offset -> viewModel.moveReaderModule(id, edge, offset) },
-                    onOpenStudy = { studyOpen = !studyOpen }
+                    onOpenStudy = { studyOpen = !studyOpen },
+                    onTtsTogglePlay = {
+                        if (state.isTtsPlaying) viewModel.pauseTts() else viewModel.resumeTts()
+                    },
+                    onTtsNext = { viewModel.nextTtsSentence() },
+                    onTtsPrevious = { viewModel.previousTtsSentence() },
+                    onTtsPrevWord = { viewModel.stepTtsWord(-1) },
+                    onTtsNextWord = { viewModel.stepTtsWord(1) },
+                    onTtsStop = { viewModel.stopTts() },
+                    onTtsSleepTimer = { minutes -> viewModel.setTtsSleepTimer(minutes) }
                 ),
                 modifier = Modifier.fillMaxSize()
             )
@@ -1474,7 +1581,7 @@ fun ReaderScreen(
                     onSignPdf = ::signPdf,
                     canStartPresentation = isPdf,
                     isPdf = isPdf,
-                    onStartTts = { viewModel.startTts() },
+                    onStartTts = { narrationDialog = true },
                     onStartPresentation = ::startPresentation,
                     onOpenSettings = { showSettingsSheet = true },
                     onOpenReview = { showReviewDialog = true },
@@ -1647,8 +1754,18 @@ fun ReaderScreen(
         }
 
 
-        // TTS Player floating bar
-        if (state.isTtsActive) {
+        // TTS Player floating bar (windowed & presentation modes only; normal reader uses the dockable NARRATION bubble)
+        external?.let { export ->
+            org.readera.openreadera.ui.reader.components.ElevenControls(
+                export, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp),
+                onPosition = { pos ->
+                    externalWord = pos
+                    if (pos != null && narrationSelection == null && pos.first != state.currentPage) viewModel.goToPage(pos.first)
+                },
+                dismiss = { external = null; externalWord = null }
+            )
+        }
+        if (state.isTtsActive && (isWindowed || isPresenting || !readerLayout.stateFor(org.readera.openreadera.data.model.ReaderModuleId.NARRATION).enabled)) {
             TtsPlayerBar(
                 isPlaying = state.isTtsPlaying,
                 currentText = state.ttsText,
@@ -1659,10 +1776,13 @@ fun ReaderScreen(
                 },
                 onNext = { viewModel.nextTtsSentence() },
                 onPrevious = { viewModel.previousTtsSentence() },
+                onPrevWord = { viewModel.stepTtsWord(-1) },
+                onNextWord = { viewModel.stepTtsWord(1) },
                 onStop = { viewModel.stopTts() },
+                isOled = isOled,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (isPresenting) 112.dp else if (state.isControlsVisible && !isWindowed) 180.dp else 24.dp)
+                    .padding(bottom = if (isPresenting) 112.dp else if (state.isControlsVisible && !isWindowed) 108.dp else 24.dp)
             )
         }
 
@@ -1950,7 +2070,7 @@ fun ReaderScreen(
                 showTextSelectorSheet = false
             },
             onPlayTts = { text ->
-                viewModel.startTts(text)
+                narrationSelection = text; narrationDialog = true
             },
             onAskAssistant = { text ->
                 showTextSelectorSheet = false
@@ -1991,7 +2111,7 @@ fun ReaderScreen(
         DictionaryTranslationDialog(
             term = selectionDictTerm,
             initialTab = selectionDictInitialTab,
-            onPlayTts = { text -> viewModel.startTts(text) },
+            onPlayTts = { text -> narrationSelection = text; narrationDialog = true },
             onDismiss = { showSelectionDictDialog = false }
         )
     }
@@ -2001,6 +2121,7 @@ fun ReaderScreen(
             isVisible = true,
             config = readerLayout,
             onSetEnabled = viewModel::setReaderModuleEnabled,
+            onReadAloudVisible = viewModel::setReadAloudVisible,
             onMoveModule = { id, edge -> viewModel.moveReaderModule(id, edge) },
             onReset = viewModel::resetReaderLayout,
             onDismiss = { showModulesSheet = false }

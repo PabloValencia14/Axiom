@@ -50,12 +50,13 @@ internal class PhononEngine(private val dir: File, id: String) : AutoCloseable {
 
     override fun close() = sessions.asReversed().forEach { it.close() }
 
-    fun samples(text: String, cancel: () -> Boolean): Sequence<FloatArray> = sequence {
+    fun samples(text: String, phraseReady: (String) -> Unit = {}, cancel: () -> Boolean): Sequence<FloatArray> = sequence {
         var phrase = ""
         suspend fun SequenceScope<FloatArray>.flush() {
             if (phrase.isEmpty()) return
             for (chunk in tokenizer.encode(phrase).asList().chunked(64)) {
                 if (cancel()) return
+                phraseReady(phrase)
                 yield(render(chunk.toLongArray(), speaker, cancel) ?: return)
             }
             phrase = ""

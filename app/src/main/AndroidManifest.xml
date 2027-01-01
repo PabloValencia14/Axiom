@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
+    <queries><package android:name="io.elevenlabs.readerapp" /></queries>
     <application
         android:name=".OpenReadEraApplication"
         android:allowBackup="true"
@@ -36,6 +37,18 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="document_ui" />
 
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.narration" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/narration_paths" />
+        </provider>
+        <service android:name=".tts.ElevenSessionAccess" android:exported="false"
+            android:label="Axiom · Controles de ElevenReader"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+        </service>
+        <service android:name=".tts.NarrationService"
+            android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
